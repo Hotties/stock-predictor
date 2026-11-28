@@ -52,9 +52,9 @@ python -m app.jobs.run_backup        # 하루 한 번 DB 덤프(mariadb-dump 또
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
-| 1 | 점수 계산(`features/*`) | 작성 완료 (테스트 18개, M0 점검 스크립트와 값 일치 확인) |
-| 2 | DB 읽기·쓰기 추가(`features_daily`, `predictions`, `model_*`) | 예정 |
-| 3 | 예측 함수(`model/predict.py`), v0 가중치 | 예정 |
+| 1 | 점수 계산(`features/*`) | 완료 (사용자 PC 테스트 통과) |
+| 2 | DB 읽기·쓰기 추가(`features_daily`, `predictions`, `model_*`) | 작성 완료 (실제 DB 층 테스트는 사용자 PC에서 확인 필요) |
+| 3 | 예측 함수(`model/predict.py`), v0 가중치(`model/weights.py`) | 작성 완료 (테스트 통과) |
 | 4 | 예측 생성·실제값 채우기(`services/prediction.py`) | 예정 |
 | 5 | 갱신 작업에 연결(`run_refresh` 훅) | 예정 |
 | 6 | 실제 데이터로 확인 | 예정 |

@@ -72,3 +72,10 @@ def build_features(
     row = build_feature_frame(prices, market_close, us_close, targets, params).iloc[0]
     scores = {c: (None if pd.isna(row[c]) else float(row[c])) for c in FEATURE_COLUMNS}
     return FeatureRow(base_date, target_date, scores)
+
+
+def feature_row_frame(row: FeatureRow) -> pd.DataFrame:
+    """FeatureRow를 features_daily에 저장할 수 있는 한 행짜리 프레임으로 바꾼다(없는 점수는 NaN)."""
+    data = {c: [float("nan") if row.scores[c] is None else row.scores[c]] for c in FEATURE_COLUMNS}
+    data["target_date"] = [pd.Timestamp(row.target_date)]
+    return pd.DataFrame(data, index=pd.DatetimeIndex([pd.Timestamp(row.base_date)], name="base_date"))

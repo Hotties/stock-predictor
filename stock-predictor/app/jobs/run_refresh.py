@@ -2,7 +2,7 @@
 
 순서: DB 백업(하루 첫 실행, 실패해도 계속) -> 실행 기록 시작(이미 실행 중이면 종료)
       -> B1 지수 갱신 -> B2 종목 마스터 갱신(하루 한 번) -> B3 편입 종목마다 일봉 갱신·수정주가 검사·지원 판정 -> 실행 기록 마감.
-M2에서 종목마다 실제값 채우기와 점수·예측 생성을 hooks로 이 흐름에 끼운다.
+종목마다 실제값 채우기와 예측 생성은 hooks(jobs/prediction_hook.py)로 이 흐름에 끼운다.
 
 한 지수나 한 종목이 실패해도 나머지는 계속하고, 실패 목록을 실행 기록에 남긴다.
 """
@@ -17,6 +17,7 @@ from ..services.onboarding import MasterSyncReport, sync_master
 from ..services.refresh import INDEX_SYMBOLS, IndexRefreshReport, StockRefreshReport, _db, refresh_indexes, refresh_stock
 from .context import JobContext, build_context, setup_logging
 from .locks import claim_run, finish_run, job_lock
+from .prediction_hook import PredictionHook
 from .run_backup import BackupResult, run_backup
 
 JOB = "refresh"
@@ -69,7 +70,8 @@ def _master_step(ctx: JobContext, now, rep: RefreshJobReport) -> None:
 
 
 def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hooks: Sequence[Callable] = ()) -> RefreshJobReport:
-    """hooks: 종목마다 일봉 갱신 직후 같은 트랜잭션에서 hook(ctx, session, StockRefreshReport)로 불린다(M2에서 사용)."""
+    """hooks: 종목마다 일봉 갱신 직후 같은 트랜잭션에서 hook(ctx, session, StockRefreshReport)로 불린다.
+    hook이 문자열을 돌려주면 그 종목의 경고로 기록한다."""
     rep = RefreshJobReport("success")
     with job_lock(JOB) as acquired:
         if not acquired:
@@ -110,11 +112,10 @@ def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hoo
                 try:
                     with ctx.scope() as session:
                         r: StockRefreshReport = refresh_stock(session, code, ctx.calendar, now, ctx.settings, fdr=ctx.fdr, sleep=ctx.sleep, db=ctx.db)
-                        for hook in hooks:
-                            hook(ctx, session, r)
+                        hook_notes = [m for m in (hook(ctx, session, r) for hook in hooks) if m]
                     rep.stocks_ok += 1
                     rep.rows_written += r.rows_written
-                    rep.warnings.extend(f"{code}: {w}" for w in r.warnings)
+                    rep.warnings.extend(f"{code}: {w}" for w in [*r.warnings, *hook_notes])
                 except CollectorError as exc:
                     rep.stocks_failed.append((code, str(exc)))
                 except Exception as exc:  # noqa: BLE001  (한 종목의 예상 밖 오류가 전체를 멈추지 않게 한다)
@@ -139,8 +140,10 @@ def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hoo
 
 def main() -> None:
     setup_logging()
-    rep = run_refresh(build_context())
+    hook = PredictionHook()
+    rep = run_refresh(build_context(), hooks=[hook])
     print(rep.status, f"종목 {rep.stocks_ok}개, 실패 {len(rep.stocks_failed) + len(rep.index_failed)}건, 행 {rep.rows_written}개")
+    print("예측:", hook.summary())
     for w in rep.warnings[:20]:
         print("경고:", w)
 

@@ -13,7 +13,8 @@ import pandas as pd
 from sqlalchemy import func, select, update, delete
 from sqlalchemy.orm import Session
 
-from .models import IndexDaily, PipelineRun, PriceDaily, Stock
+from .models import FeatureDaily, IndexDaily, ModelVersion, ModelWeight, PipelineRun, PriceDaily, Prediction, Stock
+from .records import ModelRecord
 
 CHUNK = 100  # 한 번에 넣는 행 수(컬럼 8개 x 100행 = 변수 800개, 오래된 SQLite의 999개 제한 안)
 PRICE_COLS = ["open", "high", "low", "close", "volume", "change_pct"]
@@ -256,3 +257,147 @@ def get_last_success_run(session: Session, job: str) -> datetime | None:
     return session.scalar(
         select(func.max(PipelineRun.started_at)).where(PipelineRun.job == job, PipelineRun.status == "success")
     )
+
+
+# ----------------------------------------------------------------- features_daily (점수)
+FEATURE_SCORE_COLS = [
+    "ma7_score", "ma14_score", "ma30_score", "ma120_score",
+    "market_score", "market5_score", "us_score", "volume_score",
+]
+
+
+def upsert_features(session: Session, code: str, df: pd.DataFrame) -> int:
+    """점수를 저장한다. df: base_date 인덱스, 컬럼 target_date와 점수 8개(계산할 수 없는 점수는 NaN -> NULL)."""
+    if df is None or len(df) == 0:
+        return 0
+    rows = []
+    for ts, rec in df.iterrows():
+        row = {"code": code, "base_date": _to_date(ts), "target_date": _to_date(rec["target_date"])}
+        for c in FEATURE_SCORE_COLS:
+            row[c] = _clean(rec[c]) if c in df.columns else None
+        rows.append(row)
+    return _upsert(session, FeatureDaily, rows, ["code", "base_date"], ["target_date"] + FEATURE_SCORE_COLS)
+
+
+def get_features(session: Session, code: str, start: date | None = None, end: date | None = None) -> pd.DataFrame:
+    cols = [getattr(FeatureDaily, c) for c in FEATURE_SCORE_COLS]
+    stmt = select(FeatureDaily.base_date, FeatureDaily.target_date, *cols).where(FeatureDaily.code == code).order_by(FeatureDaily.base_date)
+    if start is not None:
+        stmt = stmt.where(FeatureDaily.base_date >= start)
+    if end is not None:
+        stmt = stmt.where(FeatureDaily.base_date <= end)
+    df = pd.DataFrame(session.execute(stmt).all(), columns=["base_date", "target_date"] + FEATURE_SCORE_COLS)
+    df["base_date"] = pd.to_datetime(df["base_date"])
+    df["target_date"] = pd.to_datetime(df["target_date"])
+    df = df.set_index("base_date")
+    df[FEATURE_SCORE_COLS] = df[FEATURE_SCORE_COLS].astype("float64")
+    return df
+
+
+def get_last_feature_date(session: Session, code: str) -> date | None:
+    return session.scalar(select(func.max(FeatureDaily.base_date)).where(FeatureDaily.code == code))
+
+
+def delete_features(session: Session, code: str) -> int:
+    """수정주가가 바뀐 종목의 점수를 모두 지운다(일봉이 바뀌면 점수도 다시 계산해야 한다)."""
+    return session.execute(delete(FeatureDaily).where(FeatureDaily.code == code)).rowcount
+
+
+# ----------------------------------------------------------------- model_versions / model_weights
+def upsert_model_version(
+    session: Session, version: str, method: str, *, train_start: date | None = None, train_end: date | None = None,
+    n_days: int = 500, direction_acc: float | None = None, baseline_acc: float | None = None, mae: float | None = None,
+) -> None:
+    """모델 버전을 넣거나 갱신한다. is_active는 건드리지 않는다(activate_model로만 바꾼다)."""
+    row = {"version": version, "method": method, "train_start": train_start, "train_end": train_end,
+           "n_days": n_days, "direction_acc": direction_acc, "baseline_acc": baseline_acc, "mae": mae}
+    _upsert(session, ModelVersion, [row], ["version"],
+            ["method", "train_start", "train_end", "n_days", "direction_acc", "baseline_acc", "mae"])
+
+
+def set_model_weights(session: Session, version: str, weights: dict) -> int:
+    rows = [{"version": version, "component": str(k), "weight": float(v)} for k, v in weights.items()]
+    return _upsert(session, ModelWeight, rows, ["version", "component"], ["weight"])
+
+
+def get_model_weights(session: Session, version: str) -> dict:
+    rows = session.execute(select(ModelWeight.component, ModelWeight.weight).where(ModelWeight.version == version)).all()
+    return {c: float(w) for c, w in rows}
+
+
+def get_model_version(session: Session, version: str) -> ModelVersion | None:
+    return session.get(ModelVersion, version)
+
+
+def list_model_versions(session: Session) -> list[ModelVersion]:
+    return list(session.scalars(select(ModelVersion).order_by(ModelVersion.created_at, ModelVersion.version)))
+
+
+def activate_model(session: Session, version: str) -> None:
+    """version만 활성으로 만들고 나머지는 해제한다(한 번에 하나만 활성)."""
+    if session.get(ModelVersion, version) is None:
+        raise KeyError(f"없는 모델 버전입니다: {version}")
+    session.execute(update(ModelVersion).values(is_active=False))
+    session.execute(update(ModelVersion).where(ModelVersion.version == version).values(is_active=True))
+
+
+def get_active_model(session: Session) -> ModelRecord | None:
+    mv = session.scalars(
+        select(ModelVersion).where(ModelVersion.is_active == True)  # noqa: E712
+        .order_by(ModelVersion.created_at.desc(), ModelVersion.version.desc()).limit(1)
+    ).first()
+    if mv is None:
+        return None
+    return ModelRecord(mv.version, mv.method, get_model_weights(session, mv.version), int(mv.n_days), True)
+
+
+# ----------------------------------------------------------------- predictions
+PREDICTION_UPDATE_COLS = ["target_date", "base_close", "pred_return_pct", "up_prob", "price_low", "price_high"]
+
+
+def upsert_prediction(session: Session, row: dict) -> None:
+    """예측을 저장한다. 키: code, base_date, version. 같은 키가 있으면 예측값만 덮어쓰고 실제값(actual_*, hit)은 건드리지 않는다."""
+    data = {k: _clean(v) for k, v in row.items()}
+    for key in ("code", "base_date", "version", *PREDICTION_UPDATE_COLS[:3]):
+        if data.get(key) is None:
+            raise ValueError(f"예측 저장에 {key}가 필요합니다")
+    for c in PREDICTION_UPDATE_COLS:
+        data.setdefault(c, None)
+    _upsert(session, Prediction, [data], ["code", "base_date", "version"], PREDICTION_UPDATE_COLS)
+
+
+def get_prediction(session: Session, code: str, base_date: date, version: str) -> Prediction | None:
+    return session.scalars(
+        select(Prediction).where(Prediction.code == code, Prediction.base_date == base_date, Prediction.version == version)
+    ).first()
+
+
+def get_prediction_for_target(session: Session, code: str, target_date: date, version: str) -> Prediction | None:
+    """대상일의 예측(여러 건이면 기준일이 가장 늦은 것)."""
+    return session.scalars(
+        select(Prediction).where(Prediction.code == code, Prediction.target_date == target_date, Prediction.version == version)
+        .order_by(Prediction.base_date.desc()).limit(1)
+    ).first()
+
+
+def get_unsettled_predictions(session: Session, *, target_up_to: date, code: str | None = None) -> list[Prediction]:
+    """대상일이 target_up_to 이하인데 실제값이 아직 없는 예측(실제값 채우기 대상)."""
+    stmt = select(Prediction).where(Prediction.actual_close.is_(None), Prediction.target_date <= target_up_to)
+    if code is not None:
+        stmt = stmt.where(Prediction.code == code)
+    return list(session.scalars(stmt.order_by(Prediction.target_date, Prediction.code)))
+
+
+def set_prediction_actual(session: Session, prediction_id: int, actual_close: float, actual_return_pct: float, hit: bool) -> None:
+    session.execute(
+        update(Prediction).where(Prediction.id == prediction_id)
+        .values(actual_close=actual_close, actual_return_pct=actual_return_pct, hit=bool(hit))
+    )
+
+
+def get_recent_hits(session: Session, code: str, version: str | None = None, limit: int = 30) -> list[Prediction]:
+    """실제값이 채워진 최근 예측(적중 기록 화면용), 대상일이 가장 늦은 순."""
+    stmt = select(Prediction).where(Prediction.code == code, Prediction.actual_close.is_not(None))
+    if version is not None:
+        stmt = stmt.where(Prediction.version == version)
+    return list(session.scalars(stmt.order_by(Prediction.target_date.desc()).limit(limit)))

@@ -11,6 +11,8 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 
 from app.collectors.prices import PRICE_COLUMNS
+from app.db.records import ModelRecord
+from app.features.builder import FEATURE_COLUMNS
 from tests.test_collectors import FakeFdr
 
 PRICE_DB_COLS = PRICE_COLUMNS + ["change_pct"]
@@ -73,6 +75,23 @@ def index_df(days, first_close=2500.0) -> pd.DataFrame:
 
 # ------------------------------------------------------------------ 가짜 저장소
 @dataclass
+class FakePrediction:
+    id: int
+    code: str
+    base_date: date
+    version: str
+    target_date: date
+    base_close: float
+    pred_return_pct: float
+    up_prob: float | None = None
+    price_low: float | None = None
+    price_high: float | None = None
+    actual_close: float | None = None
+    actual_return_pct: float | None = None
+    hit: bool | None = None
+
+
+@dataclass
 class FakeStock:
     code: str
     name: str
@@ -102,6 +121,10 @@ class FakeRepo:
         self._prices: dict[str, dict[date, dict]] = {}
         self._index: dict[str, dict[date, dict]] = {}
         self.runs: list[dict] = []
+        self._features: dict[str, dict[date, dict]] = {}
+        self._models: dict[str, dict] = {}
+        self._weights: dict[str, dict] = {}
+        self.preds: list[FakePrediction] = []
 
     # stocks
     def upsert_stocks(self, session, rows):
@@ -221,6 +244,99 @@ class FakeRepo:
     def get_last_index_date(self, session, symbol):
         store = self._index.get(symbol)
         return max(store) if store else None
+
+    # features_daily
+    def upsert_features(self, session, code, df):
+        if df is None or len(df) == 0:
+            return 0
+        store = self._features.setdefault(code, {})
+        for ts, rec in df.iterrows():
+            row = {"target_date": pd.Timestamp(rec["target_date"]).date()}
+            for c in FEATURE_COLUMNS:
+                row[c] = _clean(rec[c]) if c in df.columns else None
+            store[pd.Timestamp(ts).date()] = row
+        return len(df)
+
+    def get_features(self, session, code, start=None, end=None):
+        store = self._features.get(code, {})
+        days = sorted(d for d in store if (start is None or d >= start) and (end is None or d <= end))
+        df = pd.DataFrame([store[d] for d in days], columns=["target_date"] + FEATURE_COLUMNS)
+        df.index = pd.DatetimeIndex([pd.Timestamp(d) for d in days], name="base_date")
+        df["target_date"] = pd.to_datetime(df["target_date"])
+        df[FEATURE_COLUMNS] = df[FEATURE_COLUMNS].astype("float64")
+        return df
+
+    def get_last_feature_date(self, session, code):
+        store = self._features.get(code)
+        return max(store) if store else None
+
+    def delete_features(self, session, code):
+        return len(self._features.pop(code, {}))
+
+    # model_versions / model_weights
+    def upsert_model_version(self, session, version, method, *, train_start=None, train_end=None, n_days=500,
+                             direction_acc=None, baseline_acc=None, mae=None):
+        m = self._models.setdefault(version, {"is_active": False, "order": len(self._models)})
+        m.update(method=method, train_start=train_start, train_end=train_end, n_days=n_days,
+                 direction_acc=direction_acc, baseline_acc=baseline_acc, mae=mae)
+
+    def set_model_weights(self, session, version, weights):
+        self._weights.setdefault(version, {}).update({str(k): float(v) for k, v in weights.items()})
+        return len(weights)
+
+    def get_model_weights(self, session, version):
+        return dict(self._weights.get(version, {}))
+
+    def list_model_versions(self, session):
+        return [v for v, _ in sorted(self._models.items(), key=lambda kv: kv[1]["order"])]
+
+    def activate_model(self, session, version):
+        if version not in self._models:
+            raise KeyError(version)
+        for m in self._models.values():
+            m["is_active"] = False
+        self._models[version]["is_active"] = True
+
+    def get_active_model(self, session):
+        active = [(m["order"], v) for v, m in self._models.items() if m["is_active"]]
+        if not active:
+            return None
+        _, version = max(active)
+        m = self._models[version]
+        return ModelRecord(version, m["method"], self.get_model_weights(session, version), int(m["n_days"]), True)
+
+    # predictions
+    def upsert_prediction(self, session, row):
+        for key in ("code", "base_date", "version", "target_date", "base_close", "pred_return_pct"):
+            if _clean(row.get(key)) is None:
+                raise ValueError(key)
+        existing = next((p for p in self.preds if (p.code, p.base_date, p.version) == (row["code"], row["base_date"], row["version"])), None)
+        cols = ["target_date", "base_close", "pred_return_pct", "up_prob", "price_low", "price_high"]
+        values = {c: _clean(row.get(c)) for c in cols}
+        if existing is None:
+            self.preds.append(FakePrediction(len(self.preds) + 1, row["code"], row["base_date"], row["version"], **values))
+        else:
+            for c, v in values.items():
+                setattr(existing, c, v)            # 실제값(actual_*, hit)은 건드리지 않는다
+
+    def get_prediction(self, session, code, base_date, version):
+        return next((p for p in self.preds if (p.code, p.base_date, p.version) == (code, base_date, version)), None)
+
+    def get_prediction_for_target(self, session, code, target_date, version):
+        hits = [p for p in self.preds if p.code == code and p.target_date == target_date and p.version == version]
+        return max(hits, key=lambda p: p.base_date) if hits else None
+
+    def get_unsettled_predictions(self, session, *, target_up_to, code=None):
+        out = [p for p in self.preds if p.actual_close is None and p.target_date <= target_up_to and (code is None or p.code == code)]
+        return sorted(out, key=lambda p: (p.target_date, p.code))
+
+    def set_prediction_actual(self, session, prediction_id, actual_close, actual_return_pct, hit):
+        p = next(p for p in self.preds if p.id == prediction_id)
+        p.actual_close, p.actual_return_pct, p.hit = actual_close, actual_return_pct, bool(hit)
+
+    def get_recent_hits(self, session, code, version=None, limit=30):
+        out = [p for p in self.preds if p.code == code and p.actual_close is not None and (version is None or p.version == version)]
+        return sorted(out, key=lambda p: p.target_date, reverse=True)[:limit]
 
 
 # ------------------------------------------------------------------ 저장소 묶음

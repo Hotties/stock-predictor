@@ -144,6 +144,7 @@ def refresh_stock(
     elif full:
         if adjusted:
             db.delete_prices(session, code)
+            db.delete_features(session, code)      # 일봉이 바뀌었으니 그 일봉으로 계산한 점수도 지운다(다시 계산한다)
         fetched = trim_to_base_date(
             fetch_daily_prices(code, hist_start, fdr=fdr, settings=settings.collector, sleep=sleep), base
         )

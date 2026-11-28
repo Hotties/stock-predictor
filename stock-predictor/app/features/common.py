@@ -24,3 +24,11 @@ def calc_sigma(returns: pd.Series, window: int) -> pd.Series:
 def finalize(raw: pd.Series) -> pd.Series:
     """자르기 전 값을 점수로 바꾼다: 무한대(변동성 0으로 나눈 경우)는 NaN으로 두고 -1~+1로 자른다."""
     return clip_score(raw.replace([np.inf, -np.inf], np.nan))
+
+
+def latest_sigma(close: pd.Series, window: int) -> float | None:
+    """종가 시리즈의 마지막 날짜 기준 σ(최근 window거래일 수익률의 표준편차). 계산할 수 없으면 None."""
+    sigma = calc_sigma(close.astype(float).pct_change(), window)
+    if len(sigma) == 0 or pd.isna(sigma.iloc[-1]):
+        return None
+    return float(sigma.iloc[-1])
