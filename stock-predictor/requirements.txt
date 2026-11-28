@@ -1,20 +1,12 @@
-# # M0 점검에서 확인한 버전은 고정하고, 나머지는 범위로 둔다.
-# FinanceDataReader==0.9.202
-# exchange_calendars==4.13.2
-# pandas>=3.0,<4
-# numpy>=2.0
-# SQLAlchemy>=2.0,<3
-# PyMySQL>=1.1
-# # M3에서 사용
-# # fastapi
-# # uvicorn
-
+# M0 점검에서 확인한 버전은 고정하고, 나머지는 범위로 둔다.
 finance-datareader==0.9.202
+financeData==0.0.3
 exchange_calendars==4.13.2
 pandas>=3.0,<4
 numpy>=2.0
 SQLAlchemy>=2.0,<3
 PyMySQL>=1.1
 # M3에서 사용
-# fastapi
-# uvicorn
+fastapi>=0.115,<1
+uvicorn>=0.30
+httpx>=0.27   # API 테스트(TestClient)용
