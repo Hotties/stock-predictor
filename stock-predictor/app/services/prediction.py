@@ -16,7 +16,7 @@ import pandas as pd
 from ..features.builder import build_features, feature_row_frame
 from ..features.common import latest_sigma
 from ..model.predict import PredictionResult, predict
-from ..model.weights import ensure_v0_model
+from ..model.weights import SHADOW_VERSIONS, ensure_v0_model
 from ..settings import Settings
 from .calendar import PredictionState, PredictionWindow, TradingCalendar, _naive_kst
 from .refresh import _db
@@ -85,6 +85,19 @@ def create_prediction(
         "base_close": base_close, "pred_return_pct": result.pred_return_pct, "up_prob": result.up_prob,
         "price_low": result.price_low, "price_high": result.price_high,
     })
+    # shadow: 활성 모델이 아닌 비교용 모델(v0)의 예측도 같은 점수로 함께 저장한다(화면에는 활성 모델만 보인다)
+    for version in SHADOW_VERSIONS:
+        if version == model.version:
+            continue
+        weights = db.get_model_weights(session, version)
+        if not weights:
+            continue
+        shadow = predict(row.scores, weights, sigma, base_close)
+        db.upsert_prediction(session, {
+            "code": code, "base_date": w.base_date, "target_date": w.target_date, "version": version,
+            "base_close": base_close, "pred_return_pct": shadow.pred_return_pct, "up_prob": shadow.up_prob,
+            "price_low": shadow.price_low, "price_high": shadow.price_high,
+        })
     return PredictionOutcome("created", code, w, result, model.version)
 
 

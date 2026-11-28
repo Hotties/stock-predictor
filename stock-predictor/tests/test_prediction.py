@@ -108,6 +108,50 @@ class PredictionCases:
                 self.assertAlmostEqual(feats[name].iloc[0], row.scores[name], places=4, msg=name)
             self.assertEqual(self.db.get_active_model(s).version, V0_VERSION)               # v0가 등록·활성화됨
 
+    def activate_v1(self, us_weight=0.5):
+        with self.be.scope() as s:
+            ensure_v0_model(s, db=self.db)
+            self.db.upsert_model_version(s, "v1-us", "ridge")
+            self.db.set_model_weights(s, "v1-us", {**{k: 0.0 for k in V0_WEIGHTS}, "us": us_weight, "intercept": 0.1})
+            self.db.activate_model(s, "v1-us")
+
+    def test_shadow_v0_saved_alongside_active_model(self):
+        self.seed()
+        self.activate_v1()
+        out = self.create()
+        self.assertEqual((out.status, out.version), ("created", "v1-us"))
+        with self.be.scope() as s:
+            v1 = self.db.get_prediction(s, CODE, BASE, "v1-us")
+            v0 = self.db.get_prediction(s, CODE, BASE, V0_VERSION)
+            prices = self.db.get_prices(s, CODE, end=BASE)
+            market = self.db.get_index(s, "KOSPI", end=BASE)
+            us = self.db.get_index(s, "US500", end=BASE)
+        row = build_features(prices, market["close"], us["close"], BASE, TARGET, SETTINGS.scoring)
+        sigma = latest_sigma(prices["close"], 60)
+        exp0 = predict(row.scores, V0_WEIGHTS, sigma, float(prices["close"].iloc[-1]))
+        self.assertAlmostEqual(v0.pred_return_pct, exp0.pred_return_pct, places=4)       # v0는 v0 가중치로 계산된다
+        self.assertAlmostEqual(v1.pred_return_pct, 0.5 * row.scores["us_score"] + 0.1, places=4)
+        self.assertEqual(self.create(OPEN_NOW + timedelta(hours=1)).status, "exists")      # 다시 불러도 늘지 않는다
+
+    def test_no_extra_row_when_v0_is_active(self):
+        self.seed()
+        self.create()
+        with self.be.scope() as s:
+            self.assertIsNotNone(self.db.get_prediction(s, CODE, BASE, V0_VERSION))
+        self.assertEqual(len(self.pred_rows()), 1)
+
+    def test_screen_shows_only_active_model_and_actuals_fill_both(self):
+        self.seed(price_end=TARGET)
+        self.activate_v1()
+        self.create()
+        with self.be.scope() as s:
+            shown = select_prediction_to_show(s, CODE, CAL, OPEN_NOW, db=self.db)
+        self.assertEqual((shown.kind, shown.prediction.version), ("current", "v1-us"))
+        with self.be.scope() as s:
+            fill_actuals(s, CAL, AFTER_CLOSE, db=self.db)
+            both = [self.db.get_prediction(s, CODE, BASE, v) for v in ("v1-us", V0_VERSION)]
+        self.assertTrue(all(p.actual_close is not None and p.hit is not None for p in both))   # shadow도 결과가 채워진다
+
     def test_second_call_does_not_create_again(self):
         self.seed()
         self.assertEqual(self.create().status, "created")

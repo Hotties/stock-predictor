@@ -5,6 +5,7 @@
   - SqliteBackend: 실제 DB 층(app.db.repo)을 메모리 SQLite로 사용(SQLAlchemy가 있을 때만)
 """
 import contextlib
+from types import SimpleNamespace
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -286,6 +287,10 @@ class FakeRepo:
 
     def get_model_weights(self, session, version):
         return dict(self._weights.get(version, {}))
+
+    def get_model_version(self, session, version):
+        m = self._models.get(version)
+        return None if m is None else SimpleNamespace(version=version, **m)
 
     def list_model_versions(self, session):
         return [v for v, _ in sorted(self._models.items(), key=lambda kv: kv[1]["order"])]

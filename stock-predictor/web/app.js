@@ -236,6 +236,7 @@ function predictionCard(p, status) {
       h("div", { class: "stat" }, h("div", { class: "k", text: "예상 가격(범위)" }), h("div", { class: "v" }, won(expected), h("small", {}, "원")),
         h("div", { class: "muted", text: p.price_low == null ? "" : `${won(p.price_low)} ~ ${won(p.price_high)}` }))),
     h("div", { class: "muted", text: `기준일 ${fmtDate(p.base_date)} 종가 ${won(p.base_close)}원 · 모델 ${p.version}` }),
+    p.model_note ? h("div", { class: "note", text: p.model_note }) : null,
     settled ? h("div", { class: "result" }, `실제 결과: 종가 ${won(p.actual_close)}원 (${sgn(p.actual_return_pct, 2)}%) · `, h("span", { class: "hit " + (p.hit ? "y" : "n") }, p.hit ? "적중" : "빗나감")) : null);
 }
 
@@ -251,7 +252,7 @@ function componentsCard(p) {
     cells.push(label, h("div", { class: "bar" }, h("i", { class: pos ? "pos" : "neg", style: `width:${w}%` }), val));
   }
   return h("div", { class: "card" + (p.readonly ? " ro" : "") }, h("h2", { text: "예측에 영향을 준 요소 (%p)" }), h("div", { class: "comp" }, cells),
-    h("p", { class: "muted", text: "각 요소의 점수에 가중치를 곱한 값입니다. 합계가 예상 수익률이며, 가중치는 사람이 정한 초기값(v0)입니다." }));
+    h("p", { class: "muted", text: "각 요소의 점수에 가중치를 곱한 값입니다. 합계가 예상 수익률이며, 가중치는 모델 버전마다 다릅니다(v1은 미국 증시 영향 하나만 사용)." }));
 }
 
 function historyCard(hs) {

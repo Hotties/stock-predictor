@@ -20,6 +20,20 @@ V0_WEIGHTS = {
 }
 
 
+V1_VERSION = "v1-us"
+V1_COLUMNS = ["us_score"]                       # v1이 쓰는 점수(미국 증시 영향 하나뿐, 나머지 가중치는 0)
+SHADOW_VERSIONS = (V0_VERSION,)                 # 활성 모델이 아니어도 함께 저장해 실제 결과를 비교할 모델
+
+MODEL_NOTES = {
+    V1_VERSION: "방향 참고용: 간밤 미국 증시의 영향만 반영한 모델입니다. 종목 간 순위는 구분하지 못합니다.",
+    V0_VERSION: "초기 가설 모델(학습 전)입니다. 참고 지표입니다.",
+}
+
+
+def model_note(version: str | None) -> str | None:
+    return MODEL_NOTES.get(version) if version else None
+
+
 def _db(db):
     if db is not None:
         return db

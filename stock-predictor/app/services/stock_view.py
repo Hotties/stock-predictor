@@ -17,6 +17,7 @@ from typing import Any
 
 from ..features.builder import FEATURE_COLUMNS
 from ..features.common import latest_sigma
+from ..model.weights import model_note
 from ..model.predict import INTERCEPT, component_of, predict
 from ..settings import Settings
 from .calendar import TradingCalendar, _naive_kst
@@ -100,7 +101,7 @@ def _prediction_block(session, code, shown, prices, settings, db) -> dict:
         return {"kind": "none", "readonly": True}
     components, sigma = _components(session, code, p, prices, settings, db)
     return {
-        "kind": shown.kind, "readonly": shown.readonly, "version": p.version,
+        "kind": shown.kind, "readonly": shown.readonly, "version": p.version, "model_note": model_note(p.version),
         "base_date": _iso(p.base_date), "target_date": _iso(p.target_date), "base_close": _num(p.base_close),
         "pred_return_pct": _num(p.pred_return_pct), "up_prob": _num(p.up_prob),
         "price_low": _num(p.price_low), "price_high": _num(p.price_high), "sigma60": sigma,
