@@ -149,7 +149,7 @@ python -m unittest discover -s tests -t . -v
 
 - [01. 개요와 설계](docs/01-overview-and-design.md)
 - [02. 설계 결정 기록](docs/02-design-decisions.md)
-- [03. 점수와 예측 수식](docs/03-score-and-formula.md) (그림 있는 화면판: [formula_explainer.html](docs/formula_explainer.html), 내려받아 브라우저로 열기)
+- [03. 점수와 예측 수식](docs/03-score-and-formula.md) (그림 있는 화면판: [예측 수식 풀이](https://hotties.github.io/stock-predictor/formula_explainer.html))
 - [04. 구조와 코드 흐름](docs/04-architecture-and-code-flow.md)
 - [05. 검증과 결과](docs/05-validation.md)
 - [06. 운영, 한계, 로드맵](docs/06-operations-and-limits.md)

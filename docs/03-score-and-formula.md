@@ -3,7 +3,7 @@
 점수 8개를 어떻게 만들고, 그 점수로 예상 등락률·상승 확률·가격 범위를 어떻게 계산하는지 설명합니다.
 앞부분은 처음 보는 사람도 따라올 수 있는 풀이이고, 뒤에는 정확한 식과 상수를 정한 기록이 있습니다.
 
-> 그림과 그래프가 있는 화면판은 [예측 수식 풀이(HTML)](formula_explainer.html)입니다. GitHub에서는 소스로 보이므로 내려받아 브라우저로 열어 주세요.
+> 그림과 그래프가 있는 화면판은 [예측 수식 풀이](https://hotties.github.io/stock-predictor/formula_explainer.html)입니다(GitHub Pages로 열립니다).
 
 ## 1. 한 줄 요약
 
