@@ -51,7 +51,7 @@ web/            index.html, app.js, style.css
 scripts/        M0 점검, M2 점검(m2_check), M4 검증·등록(m4_walkforward, m4_register)
 sql/            테이블 생성 SQL
 tests/          단위·통합 테스트
-docs/           수식 설명 페이지 등
+docs/           설계·검증 문서, 수식 설명 페이지
 ```
 
 설계 원칙
@@ -127,6 +127,8 @@ python -m unittest discover -s tests -t . -v
 - 오를 확률은 정규분포 가정에 따른 근사치이며 보정하지 않았습니다.
 - 시드 종목이 오늘 기준 시가총액 상위라 선택 편향이 있고, 상장폐지 종목은 포함하지 않아 생존 편향이 있습니다.
 - 수수료·슬리피지를 반영하지 않았고, 매매 전략이 아닙니다.
+- 중복 실행 방지(작업 잠금, 실행 기록 선점)는 서버 프로세스 한 개 기준입니다. 여러 개를 띄우면 막지 못합니다.
+- 정해진 시각에 도는 스케줄러가 없습니다. 서버를 켤 때 한 번 갱신하고, 그 밖에는 `run_refresh`를 직접 실행합니다.
 - 데이터는 비공식 라이브러리(FinanceDataReader)에 의존하며 일봉 기준입니다.
 
 ## 로드맵
@@ -143,5 +145,13 @@ python -m unittest discover -s tests -t . -v
 
 ## 문서
 
-- `docs/formula_explainer.html`: 예측 수식 풀이 (초보자용)
-- 설계 문서와 코드 흐름 문서는 별도로 관리합니다.
+설계·검증 문서는 [docs/](docs/README.md)에 모았습니다.
+
+- [01. 개요와 설계](docs/01-overview-and-design.md)
+- [02. 설계 결정 기록](docs/02-design-decisions.md)
+- [03. 점수와 예측 수식](docs/03-score-and-formula.md) (그림 있는 화면판: [formula_explainer.html](docs/formula_explainer.html), 내려받아 브라우저로 열기)
+- [04. 구조와 코드 흐름](docs/04-architecture-and-code-flow.md)
+- [05. 검증과 결과](docs/05-validation.md)
+- [06. 운영, 한계, 로드맵](docs/06-operations-and-limits.md)
+- [07. 시행착오와 배운 점](docs/07-lessons-learned.md)
+- [08. 데이터베이스](docs/08-database.md)
