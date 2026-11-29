@@ -1,1 +1,24 @@
-/venv
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# 설정(비밀번호는 원래 환경변수지만, 개인 설정 파일은 올리지 않는다)
+config/settings.toml
+.env
+
+# 실행하면 생기는 파일(데이터와 백업은 Git에 넣지 않는다)
+backup/
+reports/
+*.log
+
+# 테스트 실행 결과를 저장한 파일 (python -m unittest ... > test_report_*.txt)
+test_report*
+
+# 편집기, 운영체제
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
