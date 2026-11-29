@@ -12,8 +12,8 @@
 | [06. 운영, 한계, 로드맵](06-operations-and-limits.md) | 갱신 파이프라인, 지원 범위, 데이터 품질, 알려진 한계, 남은 일 | 돌려 보거나 이어서 개발할 때 |
 | [07. 시행착오와 배운 점](07-lessons-learned.md) | 틀렸다가 고친 것들, 배운 점, 풀지 못한 것 | 과정이 궁금할 때 |
 | [08. 데이터베이스](08-database.md) | 테이블 8개와 컬럼 정의(부록) | 데이터 구조를 볼 때 |
-| [예측 수식 풀이(화면판)](https://hotties.github.io/stock-predictor/formula_explainer.html) | 03 문서의 그림 있는 화면판 | 그림으로 보고 싶을 때 |
+| [예측 수식 풀이(HTML)](formula_explainer.html) | 03 문서의 그림 있는 화면판 | 그림으로 보고 싶을 때 |
 
-화면판은 GitHub Pages로 열립니다. 파일 원본은 [`formula_explainer.html`](formula_explainer.html)입니다.
+`https://hotties.github.io/stock-predictor/formula_explainer.html`은 GitHub에서 소스로 보입니다. 화면으로 보려면 파일을 내려받아 브라우저로 열어 주세요.
 
 > 문서는 작성 시점(2026-11-28 기준)의 내용입니다. 이후 코드가 바뀐 부분은 [README](../README.md)와 코드가 기준입니다.
