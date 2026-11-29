@@ -1,60 +1,147 @@
 # stock-predictor
 
-주식 다음 거래일 등락률 예측 웹사이트. 설계는 「주식 가격 예측 웹사이트 – 설계 문서」, 코드 구성은 「코드 흐름도」를 따른다.
+종목을 검색하면 일봉 차트와 **다음 거래일 예상 등락률·가격 범위·오를 확률**을 보여 주는 웹사이트입니다.
+예측은 매번 DB에 기록하고 실제값이 나오면 채워서, 모델이 실제로 맞는지 계속 검증합니다.
 
-## 현재 단계: M2 진행 중 (M1 완료)
+> 투자 조언이나 수익 보장이 아닙니다. 예측 정확도를 정직하게 재는 연습용 프로젝트이며, 현재 모델은 **방향 참고용**입니다(아래 [한계](#한계) 참고).
 
-| 단계 | 내용 | 상태 |
-| --- | --- | --- |
-| 1 | 설정, KST 시각, DB 연결·모델·읽기쓰기 | 완료 (사용자 PC에서 테스트 21개 통과) |
-| 2 | 달력(`services/calendar.py`) | 작성 완료 (실제 라이브러리 테스트는 사용자 PC에서 확인 필요) |
-| 3 | 수집기(`collectors/*`) | 완료 (실제 접속 테스트까지 통과) |
-| 4 | 지원 판정(`services/support.py`) | 완료 (사용자 PC 테스트 통과) |
-| 5 | 편입·갱신(`services/onboarding.py`, `refresh.py`) | 완료 (사용자 PC 테스트 통과) |
-| 6 | 작업 진입점(`jobs/*`) | 작성 완료 (사용자 PC 테스트와 실제 MariaDB 실행 확인 필요) |
+## 한눈에 보기
 
-## 준비
+| 항목 | 내용 |
+| --- | --- |
+| 예측 대상 | 다음 거래일 등락률(%) |
+| 현재 활성 모델 | `v1-us`: 간밤 미국 증시(S&P500) 점수 하나만 사용하는 ridge 회귀 |
+| 비교용 모델 | `v0`: 직관으로 정한 8개 점수 수식 (shadow로 함께 저장, 화면에는 안 보임) |
+| 검증 방식 | 날짜 단위 walk-forward (500일 학습 / 20일 검증 / 20일씩 이동, 13개 구간) |
+| 방향 적중률 | 56.0% (항상 "오른다"고 찍는 기준선 48.1%, 예측 26,372건) |
+| 종목 구분 | 못 함 (일별 종목 순위 상관 약 0.01, 모든 종목 예상 등락률이 같음) |
+| 테스트 | 372개 통과 (실제 DB 층을 쓰는 4개는 환경에 따라 건너뜀) |
+
+## 기술 스택
+
+Python · FastAPI · MariaDB · SQLAlchemy · pandas · numpy · FinanceDataReader · exchange_calendars · Lightweight Charts · 순수 JavaScript
+
+## 동작 흐름
+
+```
+검색 → (처음 보는 종목이면) 적재 작업 접수 202 → 1초마다 상태 확인 → 일봉 차트 + 예측 카드
+```
+
+1. 일봉·지수(KOSPI/KOSDAQ, S&P500)를 수집해 DB에 저장합니다.
+2. 점수 8개를 계산합니다. 모두 "움직임 ÷ 변동성"으로 −1~1 범위에 맞춥니다.
+   `us`, `market`, `market5`, `ma7`, `ma14`, `ma30`, `ma120`, `volume`
+3. 예상 등락률 = Σ(가중치 × 점수) + 절편. 이어서 예상 가격, 가격 범위(± 60일 변동성), 오를 확률을 계산합니다.
+4. 목표일 종가가 나오면 실제값을 채우고 모델 버전별 적중 여부를 비교합니다.
+
+예측 시점 규칙: 미국 장 마감(한국 07:00)과 기준일 16:30 중 늦은 시각 이후 ~ 목표일 16:30까지의 정보만 사용합니다.
+토요일 07:00 ~ 월요일 16:30 구간은 월요일을 목표일로 삼습니다.
+
+## 폴더 구성
+
+```
+app/
+  collectors/   외부 데이터 수집 (FinanceDataReader를 이 층에서만 호출)
+  features/     점수 계산 (DB를 모르는 순수 함수)
+  model/        예측식, 학습 데이터, walk-forward, 평가, 모델 등록
+  db/           테이블 정의, 읽기·쓰기(repo). 쓰기는 모두 upsert
+  services/     갱신, 지원 판정, 예측 생성, 실제값 채우기, 검색, 화면용 조합
+  jobs/         실행 진입점(run_seed, run_refresh, ...), 작업 관리자, 잠금
+  api/          FastAPI 앱
+web/            index.html, app.js, style.css
+scripts/        M0 점검, M2 점검(m2_check), M4 검증·등록(m4_walkforward, m4_register)
+sql/            테이블 생성 SQL
+tests/          단위·통합 테스트
+docs/           수식 설명 페이지 등
+```
+
+설계 원칙
+
+- 점수 계산(`build_features`) 하나를 학습과 서비스가 같이 호출합니다 (train-serving skew 방지).
+- 서비스 함수는 `db=` 인자를 받아 가짜 저장소와 실제 repo(메모리 SQLite)에서 같은 테스트를 실행합니다.
+- 같은 작업을 두 번 돌려도 결과가 같습니다. 예측은 (종목, 기준일, 모델 버전)에 하나이고, 이미 채운 실제값은 덮어쓰지 않습니다.
+- 한 종목이 실패해도 나머지는 계속하고, 실패 목록을 실행 기록(`pipeline_runs`)에 남깁니다.
+- 수정주가(분할·병합)는 최근 10일을 겹쳐 받아 비교해 감지하고, 어긋나면 일봉을 다시 받고 점수를 지웁니다.
+
+## 설치
+
+Python 3.12 이상과 MariaDB가 필요합니다.
 
 ```
 pip install -r requirements.txt
-cp config/settings.example.toml config/settings.toml      # 필요하면 값 수정
-export STOCK_DB_PASSWORD=...                                # DB 비밀번호는 환경변수로만
-mysql -u <user> -p <db> < sql/001_create_tables.sql         # 테이블 생성
+cp config/settings.example.toml config/settings.toml   # 필요하면 값 수정 (Windows는 copy)
 ```
 
-## 테스트
+DB 비밀번호는 파일에 쓰지 않고 환경변수로 넘깁니다.
 
-프로젝트 폴더에서 실행한다. 외부 접속이 없는 테스트이고 MariaDB도 필요 없다(DB 테스트는 메모리 SQLite).
+```
+export STOCK_DB_PASSWORD=...          # Windows PowerShell: $env:STOCK_DB_PASSWORD="..."
+mysql -u <user> -p <db> < sql/001_create_tables.sql
+```
+
+## 실행
+
+프로젝트 폴더에서 실행합니다.
+
+```
+python -m app.jobs.run_seed        # 처음 한 번: 시드 100종목(KOSPI 70 + KOSDAQ 30, 시가총액 상위 보통주) 편입 (수 분)
+python -m uvicorn app.api.main:create_server_app --factory
+```
+
+브라우저에서 http://127.0.0.1:8000 으로 접속합니다. 서버를 켤 때 백업 → 지수 → 종목 마스터 → 일봉 갱신을 한 번 돌립니다.
+갱신 없이 켜려면 `create_server_app` 대신 `create_app`을 씁니다.
+
+그 밖의 작업
+
+```
+python -m app.jobs.run_refresh           # 갱신 + 예측 생성 + 실제값 채우기
+python -m app.jobs.run_onboard 005930    # 한 종목 편입
+python -m app.jobs.run_backup            # DB 덤프 (mariadb-dump 또는 mysqldump 필요)
+python -m scripts.m2_check               # 예측 점검 (모델 버전별 분포, 적중 비교)
+```
+
+## 모델 검증과 등록
+
+```
+python -m scripts.m4_walkforward         # 모델 변형 비교, 기준선, 합격 판정 리포트 (reports/ 에 저장)
+python -m scripts.m4_register            # 합격하면 v1-us 등록·활성화 (--no-activate 로 등록만)
+```
+
+합격 기준: 최고 기준선보다 적중률 +2%p 이상, 예측 5,000건 이상, 오차(MAE)가 0 예측 기준선보다 작을 것.
+적중률이 60% 이상이면 데이터 누수를 의심합니다.
+
+## 테스트
 
 ```
 python -m unittest discover -s tests -t . -v
 ```
 
-SQLAlchemy가 설치되어 있지 않으면 DB 테스트(`test_db_repo.py`)는 건너뛴다.
+외부 접속은 없고, DB 테스트는 메모리 SQLite를 씁니다. SQLAlchemy가 없으면 DB 테스트는 건너뜁니다.
+실제 FinanceDataReader에 접속하는 테스트는 기본으로 건너뛰며, 확인하려면
+`STOCK_NETWORK_TESTS=1` 환경변수를 주고 `python -m unittest tests.test_collectors -v`를 실행합니다.
+일부 파일만 돌릴 때는 `python -m unittest tests.test_walkforward -v`처럼 씁니다.
 
-실제 FinanceDataReader에 접속하는 테스트(`RealNetworkTest`)는 기본으로 건너뛴다. 본인 PC에서 확인하려면 환경변수 `STOCK_NETWORK_TESTS=1`을 주고 `python -m unittest tests.test_collectors -v`를 실행한다.
+## 한계
 
-## 작업 실행 (M1 완료 확인용, 실제 MariaDB와 인터넷이 필요)
+- 방향 적중률은 약 56%이고 구간별로 47.5%~63.3%로 들쭉날쭉합니다. 마지막 세 구간은 52.8% 이하였습니다.
+- 유효한 점수가 미국 증시 하나뿐이라 **모든 종목의 예상 등락률이 같습니다.** 어느 종목이 더 오를지는 구분하지 못합니다.
+- 오를 확률은 정규분포 가정에 따른 근사치이며 보정하지 않았습니다.
+- 시드 종목이 오늘 기준 시가총액 상위라 선택 편향이 있고, 상장폐지 종목은 포함하지 않아 생존 편향이 있습니다.
+- 수수료·슬리피지를 반영하지 않았고, 매매 전략이 아닙니다.
+- 데이터는 비공식 라이브러리(FinanceDataReader)에 의존하며 일봉 기준입니다.
 
-테이블을 만들고(`sql/001_create_tables.sql`), `config/settings.toml`을 준비하고, `STOCK_DB_PASSWORD`를 설정한 뒤 프로젝트 폴더에서 실행한다.
+## 로드맵
 
-```
-python -m app.jobs.run_seed          # 처음 한 번: 시드 100종목(KOSPI 70 + KOSDAQ 30) 편입(수 분 걸림)
-python -m app.jobs.run_refresh       # 프로그램을 실행할 때: 백업 -> 지수 -> 종목 마스터(하루 한 번) -> 편입 종목 일봉
-python -m app.jobs.run_onboard 005930   # 한 종목 편입(검색 요청 흐름의 loading 단계)
-python -m app.jobs.run_backup        # 하루 한 번 DB 덤프(mariadb-dump 또는 mysqldump 필요)
-```
+- [x] M0 데이터 원천·점수 분포 점검
+- [x] M1 수집·저장
+- [x] M2 점수 계산, 예측 생성
+- [x] M3 API와 화면
+- [x] M4 walk-forward 검증, v1-us 등록
+- [ ] M2 마무리: 실제값 채우기를 실제 데이터로 확인하고 v0/v1 비교 (2026-11-30 16:30 이후)
+- [ ] 종목 순위 검증 (초과수익률 목표, 순위 지표, 새 점수 후보)
+- [ ] 오를 확률 보정(로지스틱)
+- [ ] M5 뉴스·공시 연동
 
-- 실행 기록은 `pipeline_runs` 테이블에 남는다(실행 중 중복 방지, 실패 원인 확인).
-- 한 종목이나 한 지수가 실패해도 나머지는 계속하고, 실패 목록을 실행 기록 메시지에 남긴다.
+## 문서
 
-## M2 진행 (점수 계산, 수식 예측, 예측과 실제값 비교)
-
-| 단계 | 내용 | 상태 |
-| --- | --- | --- |
-| 1 | 점수 계산(`features/*`) | 완료 (사용자 PC 테스트 통과) |
-| 2 | DB 읽기·쓰기 추가(`features_daily`, `predictions`, `model_*`) | 작성 완료 (실제 DB 층 테스트는 사용자 PC에서 확인 필요) |
-| 3 | 예측 함수(`model/predict.py`), v0 가중치(`model/weights.py`) | 작성 완료 (테스트 통과) |
-| 4 | 예측 생성·실제값 채우기(`services/prediction.py`) | 예정 |
-| 5 | 갱신 작업에 연결(`run_refresh` 훅) | 예정 |
-| 6 | 실제 데이터로 확인 | 예정 |
+- `docs/formula_explainer.html`: 예측 수식 풀이 (초보자용)
+- 설계 문서와 코드 흐름 문서는 별도로 관리합니다.
