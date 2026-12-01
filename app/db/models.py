@@ -126,7 +126,10 @@ class Prediction(Base):
 
 class PipelineRun(Base):
     __tablename__ = "pipeline_runs"
-    __table_args__ = (Index("idx_runs_job", "job", "started_at"),)
+    __table_args__ = (
+        Index("idx_runs_job", "job", "started_at"),
+        UniqueConstraint("active_job", name="uq_runs_active_job"),   # 실행 중인 같은 작업이 둘이 되지 못하게 DB가 막는다
+    )
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     job: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -135,3 +138,5 @@ class PipelineRun(Base):
     status: Mapped[str] = mapped_column(Enum("running", "success", "failed", name="run_status"), nullable=False)
     processed_rows: Mapped[int | None] = mapped_column(Integer)
     message: Mapped[str | None] = mapped_column(Text)
+    # 실행 중일 때만 job 이름을 넣고, 끝나거나 닫히면 NULL. UNIQUE라서 NULL은 여러 개, 이름은 하나만 가능하다.
+    active_job: Mapped[str | None] = mapped_column(String(30))

@@ -145,6 +145,32 @@ class RepoTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repo.finish_run(s, 1, "running")
 
+    def test_start_run_is_exclusive_per_job(self):
+        """같은 job이 실행 중이면 두 번째 시작은 None, 끝나면 다시 시작할 수 있다(DB UNIQUE가 판정)."""
+        now = datetime(2026, 11, 4, 7, 5)
+        with session_scope(self.factory) as s:
+            first = repo.start_run(s, "refresh", now)
+        self.assertIsNotNone(first)
+        with session_scope(self.factory) as s:
+            self.assertIsNone(repo.start_run(s, "refresh", now))          # 이미 실행 중
+        with session_scope(self.factory) as s:
+            self.assertIsNotNone(repo.start_run(s, "retrain", now))       # 다른 작업은 영향 없음
+        with session_scope(self.factory) as s:
+            repo.finish_run(s, first, "success", now=now)
+        with session_scope(self.factory) as s:
+            self.assertIsNotNone(repo.start_run(s, "refresh", now))       # 끝났으니 다시 가능
+
+    def test_stale_run_is_closed_and_frees_the_slot(self):
+        now = datetime(2026, 11, 4, 7, 5)
+        stale = timedelta(hours=6)
+        with session_scope(self.factory) as s:
+            repo.start_run(s, "refresh", now)
+        later = now + timedelta(hours=7)
+        with session_scope(self.factory) as s:
+            self.assertEqual(repo.close_stale_runs(s, "refresh", later, stale), 1)
+        with session_scope(self.factory) as s:
+            self.assertIsNotNone(repo.start_run(s, "refresh", later))
+
 
 if __name__ == "__main__":
     unittest.main()

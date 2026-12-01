@@ -3,6 +3,7 @@
 - job_lock(name)  : 같은 프로그램 안에서 같은 작업이 겹쳐 돌지 않게 한다(스레드 잠금).
 - stock_lock(code): 같은 종목에 요청이 몰려도 편입 작업은 한 번에 하나만 돈다.
 - claim_run / finish_run: pipeline_runs 기록으로 "실행 중"을 표시하고, 비정상 종료로 남은 오래된 기록은 정리한다.
+  중복 방지는 DB의 UNIQUE 제약(active_job)이 맡으므로 서버가 여러 개여도 유효하다.
 """
 from __future__ import annotations
 
@@ -38,16 +39,19 @@ def stock_lock(code: str) -> threading.Lock:
 
 
 def claim_run(ctx: JobContext, job: str) -> int | None:
-    """실행 기록을 시작한다. 이미 실행 중이면 None. 오래된 running 기록은 failed로 닫는다."""
+    """실행 기록을 시작한다. 이미 실행 중이면 None. 오래된 running 기록은 먼저 failed로 닫는다.
+
+    "실행 중인가?"를 따로 묻지 않고 start_run이 DB의 UNIQUE 제약으로 한 번에 판정한다(서버가 둘이어도 하나만 통과).
+    오래된 기록 정리와 시작을 다른 트랜잭션으로 나눈 것은, 시작이 막혀 롤백돼도 정리는 남기려는 것이다.
+    """
     db = _db(ctx.db)
     now = ctx.now()
     stale = timedelta(hours=ctx.settings.runtime.stale_run_hours)
     with ctx.scope() as session:
         closed = db.close_stale_runs(session, job, now, stale)
-        if closed:
-            ctx.logger(f"경고: {job}의 오래된 실행 기록 {closed}건을 비정상 종료로 닫았습니다")
-        if db.is_running(session, job, now, stale):
-            return None
+    if closed:
+        ctx.logger(f"경고: {job}의 오래된 실행 기록 {closed}건을 비정상 종료로 닫았습니다")
+    with ctx.scope() as session:
         return db.start_run(session, job, now)
 
 

@@ -196,6 +196,8 @@ class FakeRepo:
 
     # pipeline_runs
     def start_run(self, session, job, now):
+        if any(r["job"] == job and r["status"] == "running" for r in self.runs):
+            return None                                                # 실제 저장소의 UNIQUE(active_job)와 같은 계약
         self.runs.append({"id": len(self.runs) + 1, "job": job, "started_at": now, "finished_at": None,
                           "status": "running", "processed_rows": None, "message": None})
         return self.runs[-1]["id"]

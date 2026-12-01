@@ -204,18 +204,19 @@ function renderStock(view, note) {
   const last = candles[candles.length - 1], prev = candles[candles.length - 2];
   const chg = last && prev ? ((last.close / prev.close - 1) * 100) : null;
   const chartEl = h("div", { id: "chart" });
+  const maPanel = h("div", { class: "ma-panel" });
   setView(
     searchBox({ compact: true }),
     h("div", { class: "head" }, h("h1", { text: stock.name }), h("span", { class: "muted", text: stock.code }), h("span", { class: "badge", text: stock.market })),
     h("div", { class: "sub" }, last ? [`${fmtDate(last.time)} 종가 `, h("b", {}, won(last.close)), "원 ", chg == null ? null : h("span", { class: "chg " + dir(chg) }, `(${sgn(chg)}%)`)] : "일봉이 없습니다"),
     statusBanner(status, p),
     note ? h("div", { class: "banner wait", text: note }) : null,
-    h("div", { class: "card" }, h("h2", { text: "일봉 차트" }), chartEl),
+    h("div", { class: "card" }, h("h2", { text: "일봉 차트" }), h("div", { class: "chart-wrap" }, chartEl, maPanel)),
     predictionCard(p, status),
     p.components ? componentsCard(p) : null,
     historyCard(history),
   );
-  drawChart(chartEl, candles, p);
+  drawChart(chartEl, candles, p, maPanel);
 }
 
 // ---------------------------------------------------------------- 예측 카드
@@ -269,7 +270,35 @@ function historyCard(hs) {
 }
 
 // ---------------------------------------------------------------- 차트
-function drawChart(el, candles, p) {
+// 이동평균선: 종가의 단순 이동평균(점수 계산과 같은 정의). 기간이 모자란 앞부분은 그리지 않는다.
+const MA_LINES = [
+  { days: 7, cssVar: "--ma7" }, { days: 14, cssVar: "--ma14" }, { days: 30, cssVar: "--ma30" }, { days: 120, cssVar: "--ma120" },
+];
+const MA_STORE_KEY = "stock.maVisible";
+
+function loadMaVisible() {
+  const all = Object.fromEntries(MA_LINES.map((m) => [m.days, true]));
+  try {
+    const saved = JSON.parse(localStorage.getItem(MA_STORE_KEY) || "null");
+    if (saved && typeof saved === "object") for (const m of MA_LINES) if (typeof saved[m.days] === "boolean") all[m.days] = saved[m.days];
+  } catch (e) { /* 저장소를 못 읽으면 기본값(모두 표시) */ }
+  return all;
+}
+function saveMaVisible(state) {
+  try { localStorage.setItem(MA_STORE_KEY, JSON.stringify(state)); } catch (e) { /* 저장 실패는 무시 */ }
+}
+function movingAverage(candles, days) {
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < candles.length; i++) {
+    sum += candles[i].close;
+    if (i >= days) sum -= candles[i - days].close;
+    if (i >= days - 1) out.push({ time: candles[i].time, value: sum / days });
+  }
+  return out;
+}
+
+function drawChart(el, candles, p, maPanel) {
   if (typeof LightweightCharts === "undefined") {
     el.append(h("p", { class: "muted", text: "차트 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 새로고침해 주세요." }));
     return;
@@ -295,6 +324,31 @@ function drawChart(el, candles, p) {
   const vol = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "" });
   vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
   vol.setData(candles.map((c) => ({ time: c.time, value: c.volume, color: (c.close >= c.open ? up : down) + "66" })));
+  // 이동평균선과 오른쪽 켜기/끄기 버튼
+  if (maPanel) {
+    const state = loadMaVisible();
+    maPanel.append(h("div", { class: "ma-title", text: "이동평균선" }));
+    for (const m of MA_LINES) {
+      const color = v(m.cssVar);
+      const line = chart.addLineSeries({
+        color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        visible: state[m.days],
+      });
+      line.setData(movingAverage(candles, m.days));
+      const btn = h("button", { type: "button", class: "ma-btn" + (state[m.days] ? " on" : ""), "aria-pressed": String(state[m.days]),
+        title: `${m.days}일 이동평균선 ${state[m.days] ? "끄기" : "켜기"}` },
+        h("span", { class: "ma-dot", style: `background:${color}` }), `${m.days}일`);
+      btn.addEventListener("click", () => {
+        state[m.days] = !state[m.days];
+        line.applyOptions({ visible: state[m.days] });
+        btn.classList.toggle("on", state[m.days]);
+        btn.setAttribute("aria-pressed", String(state[m.days]));
+        btn.title = `${m.days}일 이동평균선 ${state[m.days] ? "끄기" : "켜기"}`;
+        saveMaVisible(state);
+      });
+      maPanel.append(btn);
+    }
+  }
   // 가장 최근 예측의 예상 범위를 점선으로 표시(예측의 기준일이 마지막 일봉일 때만)
   if (p && p.kind !== "none" && p.price_low != null && p.base_date === candles[candles.length - 1].time) {
     const mk = (price, title) => series.createPriceLine({ price, color: v("--accent"), lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title });

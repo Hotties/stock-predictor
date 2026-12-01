@@ -203,7 +203,10 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     COMMENT '처리 건수. 적재하거나 계산한 행 수',
   message TEXT
     COMMENT '오류 메시지 또는 메모. 실패 원인',
+  active_job VARCHAR(30)
+    COMMENT '실행 중일 때만 job 이름, 끝나면 NULL. UNIQUE라서 같은 작업이 동시에 둘 실행 중일 수 없음',
   PRIMARY KEY (id),
+  UNIQUE KEY uq_runs_active_job (active_job),
   KEY idx_runs_job (job, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='배치·학습 작업의 실행 기록';

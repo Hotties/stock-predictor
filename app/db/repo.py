@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 from sqlalchemy import func, select, update, delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import FeatureDaily, IndexDaily, ModelVersion, ModelWeight, PipelineRun, PriceDaily, Prediction, Stock
@@ -210,10 +211,19 @@ def _frame(rows, columns: list[str]) -> pd.DataFrame:
 
 
 # ----------------------------------------------------------------- pipeline_runs
-def start_run(session: Session, job: str, now: datetime) -> int:
-    run = PipelineRun(job=job, started_at=now, status="running")
+def start_run(session: Session, job: str, now: datetime) -> int | None:
+    """실행 기록을 시작한다. 같은 job이 이미 running이면 None.
+
+    확인과 기록을 따로 하지 않는다. active_job 열의 UNIQUE 제약이 "실행 중인 같은 작업은 하나"를 DB 안에서 보장하고,
+    두 프로세스가 동시에 호출해도 하나만 성공한다. 실패하면 세션이 롤백되므로 이 호출은 자기 트랜잭션에서 한다.
+    """
+    run = PipelineRun(job=job, started_at=now, status="running", active_job=job)
     session.add(run)
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        return None
     return int(run.id)
 
 
@@ -225,7 +235,7 @@ def finish_run(
         raise ValueError("status는 success 또는 failed여야 합니다")
     session.execute(
         update(PipelineRun).where(PipelineRun.id == run_id).values(
-            status=status, finished_at=now, processed_rows=processed_rows, message=message
+            status=status, finished_at=now, processed_rows=processed_rows, message=message, active_job=None
         )
     )
 
@@ -247,7 +257,7 @@ def close_stale_runs(session: Session, job: str, now: datetime, stale_after: tim
     result = session.execute(
         update(PipelineRun).where(
             PipelineRun.job == job, PipelineRun.status == "running", PipelineRun.started_at <= cutoff
-        ).values(status="failed", finished_at=now, message="비정상 종료로 추정(오래된 running 기록)")
+        ).values(status="failed", finished_at=now, message="비정상 종료로 추정(오래된 running 기록)", active_job=None)
     )
     return result.rowcount
 
