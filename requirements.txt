@@ -1,7 +1,7 @@
-# M0 점검에서 확인한 버전은 고정하고, 나머지는 범위로 둔다.
+# 점검에서 확인한 버전은 고정하고, 나머지는 범위로 둔다.
+# 수집 라이브러리 이름은 정확히 finance-datareader. 비슷한 이름(financeData)은 설치하지 않는다.
 finance-datareader==0.9.202
-financeData==0.0.3
-exchange_calendars==4.13.2
+exchange_calendars==4.13.4
 pandas>=3.0,<4
 numpy>=2.0
 SQLAlchemy>=2.0,<3

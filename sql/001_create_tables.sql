@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS prices_daily (
   change_pct DECIMAL(8,4)
     COMMENT '전일 대비 등락률(%). (close / 전 거래일 close - 1) x 100. 적재할 때 계산해 저장',
   PRIMARY KEY (code, trade_date),
-  CONSTRAINT fk_prices_stock FOREIGN KEY (code) REFERENCES stocks (code)
+  CONSTRAINT fk_prices_stock FOREIGN KEY (code) REFERENCES stocks (code),
+  CONSTRAINT ck_prices_close_pos CHECK (close > 0),
+  CONSTRAINT ck_prices_volume_nonneg CHECK (volume >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='종목별 일봉(수정주가)과 거래량';
 
@@ -67,7 +69,8 @@ CREATE TABLE IF NOT EXISTS index_daily (
     COMMENT '종가. 환율은 마감 환율',
   change_pct DECIMAL(8,4)
     COMMENT '전일 대비 등락률(%). market_score, us_score 계산에 사용',
-  PRIMARY KEY (symbol, trade_date)
+  PRIMARY KEY (symbol, trade_date),
+  CONSTRAINT ck_index_close_pos CHECK (close > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='시장 지수·미국 지수·환율의 일별 종가와 등락률';
 
@@ -98,7 +101,12 @@ CREATE TABLE IF NOT EXISTS features_daily (
   volume_score DECIMAL(6,4)
     COMMENT '거래량 점수. 가격 방향 부호 x ln(거래량 / 20일 평균) / ln 4 를 -1~+1로 자른 값',
   PRIMARY KEY (code, base_date),
-  CONSTRAINT fk_features_stock FOREIGN KEY (code) REFERENCES stocks (code)
+  CONSTRAINT fk_features_stock FOREIGN KEY (code) REFERENCES stocks (code),
+  CONSTRAINT ck_features_score_range CHECK (
+    ma7_score BETWEEN -1 AND 1 AND ma14_score BETWEEN -1 AND 1 AND ma30_score BETWEEN -1 AND 1
+    AND ma120_score BETWEEN -1 AND 1 AND market_score BETWEEN -1 AND 1 AND market5_score BETWEEN -1 AND 1
+    AND us_score BETWEEN -1 AND 1 AND volume_score BETWEEN -1 AND 1),
+  CONSTRAINT ck_features_dates CHECK (target_date > base_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='기준일별 항목 점수(-1~+1). 가중치 재학습 때 다시 계산하지 않도록 저장';
 
@@ -126,7 +134,10 @@ CREATE TABLE IF NOT EXISTS model_versions (
     COMMENT '서비스 사용 여부. 1인 버전이 화면 예측에 쓰임(하나만 1로 유지)',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     COMMENT '버전 생성 시각(자동 기록)',
-  PRIMARY KEY (version)
+  PRIMARY KEY (version),
+  CONSTRAINT ck_model_n_days CHECK (n_days > 0),
+  CONSTRAINT ck_model_acc_range CHECK (direction_acc BETWEEN 0 AND 1 AND baseline_acc BETWEEN 0 AND 1),
+  CONSTRAINT ck_model_train_range CHECK (train_start <= train_end)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='모델 버전, 학습 방식, 학습 구간, 검증 지표';
 
@@ -181,7 +192,11 @@ CREATE TABLE IF NOT EXISTS predictions (
   UNIQUE KEY uq_pred (code, base_date, version),
   KEY idx_pred_target (code, target_date),
   CONSTRAINT fk_pred_stock FOREIGN KEY (code) REFERENCES stocks (code),
-  CONSTRAINT fk_pred_version FOREIGN KEY (version) REFERENCES model_versions (version)
+  CONSTRAINT fk_pred_version FOREIGN KEY (version) REFERENCES model_versions (version),
+  CONSTRAINT ck_pred_base_close CHECK (base_close > 0),
+  CONSTRAINT ck_pred_up_prob CHECK (up_prob BETWEEN 0 AND 1),
+  CONSTRAINT ck_pred_price_range CHECK (price_low <= price_high),
+  CONSTRAINT ck_pred_dates CHECK (target_date > base_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='예측값과 실제값, 방향 적중 여부(적중 기록 화면의 원천)';
 
@@ -207,6 +222,9 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     COMMENT '실행 중일 때만 job 이름, 끝나면 NULL. UNIQUE라서 같은 작업이 동시에 둘 실행 중일 수 없음',
   PRIMARY KEY (id),
   UNIQUE KEY uq_runs_active_job (active_job),
-  KEY idx_runs_job (job, started_at)
+  KEY idx_runs_job (job, started_at),
+  CONSTRAINT ck_runs_active_consistent CHECK (
+    (status = 'running' AND active_job IS NOT NULL AND active_job = job)
+    OR (status <> 'running' AND active_job IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='배치·학습 작업의 실행 기록';

@@ -172,5 +172,69 @@ class RepoTest(unittest.TestCase):
             self.assertIsNotNone(repo.start_run(s, "refresh", later))
 
 
+@unittest.skipUnless(HAVE, "SQLAlchemy가 설치되어 있지 않아 건너뜀")
+class CheckConstraintTest(unittest.TestCase):
+    """DB의 CHECK 제약이 규칙을 어기는 값을 막는지(코드의 검사와 별개로 DB가 한 번 더 막는다)."""
+
+    def setUp(self):
+        self.engine = make_engine("sqlite://")
+        create_all(self.engine)
+        self.factory = make_session_factory(self.engine)
+        self.addCleanup(self.engine.dispose)
+
+    def rejects(self, obj):
+        from sqlalchemy.exc import IntegrityError
+        with self.assertRaises(IntegrityError):
+            with session_scope(self.factory) as s:
+                s.add(obj)
+
+    def accepts(self, obj):
+        with session_scope(self.factory) as s:
+            s.add(obj)
+
+    def test_price_and_index_rules(self):
+        from app.db.models import IndexDaily, PriceDaily
+        d = date(2026, 11, 2)
+        self.rejects(PriceDaily(code="000010", trade_date=d, close=0))
+        self.rejects(PriceDaily(code="000010", trade_date=d, close=100, volume=-1))
+        self.accepts(PriceDaily(code="000010", trade_date=d, close=100, volume=None))      # 거래량 모름(NULL)은 통과
+        self.rejects(IndexDaily(symbol="KOSPI", trade_date=d, close=-5))
+
+    def test_feature_score_range(self):
+        from app.db.models import FeatureDaily
+        b, t = date(2026, 11, 2), date(2026, 11, 3)
+        self.rejects(FeatureDaily(code="000010", base_date=b, target_date=t, ma7_score=1.5))
+        self.rejects(FeatureDaily(code="000010", base_date=b, target_date=b, ma7_score=0.1))   # 대상일이 기준일 이전
+        self.accepts(FeatureDaily(code="000010", base_date=b, target_date=t, ma7_score=-1.0, us_score=None))
+
+    def test_prediction_rules(self):
+        from app.db.models import Prediction
+        b, t = date(2026, 11, 2), date(2026, 11, 3)
+        base = dict(code="000010", base_date=b, target_date=t, version="v1", base_close=100, pred_return_pct=0.1)
+        self.rejects(Prediction(**{**base, "up_prob": 1.2}))
+        self.rejects(Prediction(**{**base, "price_low": 101, "price_high": 99}))
+        self.rejects(Prediction(**{**base, "base_close": 0}))
+        self.rejects(Prediction(**{**base, "target_date": b}))
+        self.accepts(Prediction(**{**base, "up_prob": 0.5, "price_low": 99, "price_high": 101}))
+
+    def test_model_version_rules(self):
+        from app.db.models import ModelVersion
+        base = dict(version="vx", method="ridge")
+        self.rejects(ModelVersion(**base, n_days=0))
+        self.rejects(ModelVersion(**base, n_days=500, direction_acc=1.5))
+        self.rejects(ModelVersion(**base, n_days=500, train_start=date(2026, 2, 1), train_end=date(2026, 1, 1)))
+        self.accepts(ModelVersion(**base, n_days=500, direction_acc=0.56, baseline_acc=0.48))
+
+    def test_run_active_job_must_match_status(self):
+        """running이면 active_job=job, 끝났으면 NULL이어야 한다(NULL 비우기를 잊으면 작업이 영영 막히는 실수를 막는다)."""
+        from app.db.models import PipelineRun
+        now = datetime(2026, 11, 4, 7, 5)
+        self.rejects(PipelineRun(job="refresh", started_at=now, status="running", active_job=None))
+        self.rejects(PipelineRun(job="refresh", started_at=now, status="running", active_job="seed"))
+        self.rejects(PipelineRun(job="refresh", started_at=now, status="success", active_job="refresh"))
+        self.accepts(PipelineRun(job="refresh", started_at=now, status="running", active_job="refresh"))
+        self.accepts(PipelineRun(job="refresh", started_at=now, status="success", active_job=None))
+
+
 if __name__ == "__main__":
     unittest.main()

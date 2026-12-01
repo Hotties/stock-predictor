@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
-    BigInteger, Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer,
     Numeric, SmallInteger, String, Text, UniqueConstraint, func, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -42,6 +42,10 @@ class Stock(Base):
 
 class PriceDaily(Base):
     __tablename__ = "prices_daily"
+    __table_args__ = (
+        CheckConstraint("close > 0", name="ck_prices_close_pos"),
+        CheckConstraint("volume >= 0", name="ck_prices_volume_nonneg"),    # NULL은 통과(거래량을 모르는 날)
+    )
 
     code: Mapped[str] = mapped_column(String(6), ForeignKey("stocks.code"), primary_key=True)
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -55,6 +59,7 @@ class PriceDaily(Base):
 
 class IndexDaily(Base):
     __tablename__ = "index_daily"
+    __table_args__ = (CheckConstraint("close > 0", name="ck_index_close_pos"),)
 
     symbol: Mapped[str] = mapped_column(String(12), primary_key=True)
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -62,8 +67,16 @@ class IndexDaily(Base):
     change_pct: Mapped[float | None] = mapped_column(num(8, 4))
 
 
+_SCORE_COLS = ("ma7_score", "ma14_score", "ma30_score", "ma120_score", "market_score", "market5_score", "us_score", "volume_score")
+
+
 class FeatureDaily(Base):
     __tablename__ = "features_daily"
+    __table_args__ = (
+        # 점수는 코드에서 -1~1로 자르지만(finalize), DB도 한 번 더 막는다. NULL(계산 불가)은 통과.
+        CheckConstraint(" AND ".join(f"{c} BETWEEN -1 AND 1" for c in _SCORE_COLS), name="ck_features_score_range"),
+        CheckConstraint("target_date > base_date", name="ck_features_dates"),
+    )
 
     code: Mapped[str] = mapped_column(String(6), ForeignKey("stocks.code"), primary_key=True)
     base_date: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -80,6 +93,11 @@ class FeatureDaily(Base):
 
 class ModelVersion(Base):
     __tablename__ = "model_versions"
+    __table_args__ = (
+        CheckConstraint("n_days > 0", name="ck_model_n_days"),
+        CheckConstraint("direction_acc BETWEEN 0 AND 1 AND baseline_acc BETWEEN 0 AND 1", name="ck_model_acc_range"),
+        CheckConstraint("train_start <= train_end", name="ck_model_train_range"),
+    )
 
     version: Mapped[str] = mapped_column(String(20), primary_key=True)
     method: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -106,6 +124,10 @@ class Prediction(Base):
     __table_args__ = (
         UniqueConstraint("code", "base_date", "version", name="uq_pred"),
         Index("idx_pred_target", "code", "target_date"),
+        CheckConstraint("base_close > 0", name="ck_pred_base_close"),
+        CheckConstraint("up_prob BETWEEN 0 AND 1", name="ck_pred_up_prob"),
+        CheckConstraint("price_low <= price_high", name="ck_pred_price_range"),
+        CheckConstraint("target_date > base_date", name="ck_pred_dates"),
     )
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
@@ -129,6 +151,12 @@ class PipelineRun(Base):
     __table_args__ = (
         Index("idx_runs_job", "job", "started_at"),
         UniqueConstraint("active_job", name="uq_runs_active_job"),   # 실행 중인 같은 작업이 둘이 되지 못하게 DB가 막는다
+        # running이면 active_job=job, 아니면 NULL. 끝났는데 active_job을 비우지 않아 작업이 영영 막히는 실수를 DB가 막는다.
+        # CHECK는 식이 NULL이면 통과하므로 "IS NOT NULL"을 명시했다.
+        CheckConstraint(
+            "(status = 'running' AND active_job IS NOT NULL AND active_job = job) OR (status <> 'running' AND active_job IS NULL)",
+            name="ck_runs_active_consistent",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
