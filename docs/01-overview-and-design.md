@@ -19,7 +19,7 @@
 | 재학습 | 월 1회 + 수동 | 자동 실행은 하지 않음 |
 | 종목 범위 | 검색된 종목만 편입 + 시드 100종목 | `stocks.is_tracked`, `stocks.is_seed` |
 | 가격 범위 폭 | 최근 60일 등락률 표준편차(σ60) | |
-| 배치 실행 | 프로그램을 실행할 때 갱신(스케줄러 없음) | [06 문서](06-operations-and-limits.md) |
+| 배치 실행 | Windows 작업 스케줄러로 평일 07:10·17:00 + 로그인 뒤 갱신 | [06 문서](06-operations-and-limits.md) |
 | 스택 | Python, MariaDB, FastAPI, pandas, numpy, SQLAlchemy, Lightweight Charts | 릿지는 numpy로 직접 구현, scikit-learn은 쓰지 않음 |
 | 화면 | 자동완성, 과거 예측 적중 기록, 항목별 기여도 | 6절 |
 | 지원 제외 | 신규상장, 거래정지, 상장폐지, 우선주·ETF·ETN·스팩, KONEX | [06 문서](06-operations-and-limits.md) |
