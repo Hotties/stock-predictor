@@ -220,6 +220,8 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     COMMENT '오류 메시지 또는 메모. 실패 원인',
   active_job VARCHAR(30)
     COMMENT '실행 중일 때만 job 이름, 끝나면 NULL. UNIQUE라서 같은 작업이 동시에 둘 실행 중일 수 없음',
+  heartbeat_at DATETIME
+    COMMENT '실행 중인 작업이 주기적으로 갱신하는 마지막 생존 시각. NULL이면 started_at을 씀',
   PRIMARY KEY (id),
   UNIQUE KEY uq_runs_active_job (active_job),
   KEY idx_runs_job (job, started_at),

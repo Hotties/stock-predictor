@@ -198,7 +198,7 @@ class FakeRepo:
     def start_run(self, session, job, now):
         if any(r["job"] == job and r["status"] == "running" for r in self.runs):
             return None                                                # 실제 저장소의 UNIQUE(active_job)와 같은 계약
-        self.runs.append({"id": len(self.runs) + 1, "job": job, "started_at": now, "finished_at": None,
+        self.runs.append({"id": len(self.runs) + 1, "job": job, "started_at": now, "heartbeat_at": now, "finished_at": None,
                           "status": "running", "processed_rows": None, "message": None})
         return self.runs[-1]["id"]
 
@@ -208,14 +208,25 @@ class FakeRepo:
         r = self.runs[run_id - 1]
         r.update(status=status, finished_at=now, processed_rows=processed_rows, message=message)
 
+    def touch_run(self, session, run_id, now):
+        r = self.runs[run_id - 1]
+        if r["status"] != "running":
+            return False
+        r["heartbeat_at"] = now
+        return True
+
+    @staticmethod
+    def _last_alive(r):
+        return r.get("heartbeat_at") or r["started_at"]
+
     def is_running(self, session, job, now, stale_after):
-        return any(r["job"] == job and r["status"] == "running" and r["started_at"] > now - stale_after for r in self.runs)
+        return any(r["job"] == job and r["status"] == "running" and self._last_alive(r) > now - stale_after for r in self.runs)
 
     def close_stale_runs(self, session, job, now, stale_after):
         n = 0
         for r in self.runs:
-            if r["job"] == job and r["status"] == "running" and r["started_at"] <= now - stale_after:
-                r.update(status="failed", finished_at=now, message="비정상 종료로 추정(오래된 running 기록)")
+            if r["job"] == job and r["status"] == "running" and self._last_alive(r) <= now - stale_after:
+                r.update(status="failed", finished_at=now, message="비정상 종료로 추정(생존 신호가 끊긴 running 기록)")
                 n += 1
         return n
 

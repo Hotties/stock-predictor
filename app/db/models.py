@@ -168,3 +168,5 @@ class PipelineRun(Base):
     message: Mapped[str | None] = mapped_column(Text)
     # 실행 중일 때만 job 이름을 넣고, 끝나거나 닫히면 NULL. UNIQUE라서 NULL은 여러 개, 이름은 하나만 가능하다.
     active_job: Mapped[str | None] = mapped_column(String(30))
+    # 실행 중인 작업이 주기적으로 갱신하는 "마지막으로 살아 있던 시각". NULL이면 시작 시각(started_at)을 쓴다.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime)

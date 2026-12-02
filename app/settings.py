@@ -78,7 +78,8 @@ class PathSettings:
 
 @dataclass(frozen=True)
 class RuntimeSettings:
-    stale_run_hours: float = 6.0
+    stale_run_minutes: float = 15.0      # 마지막 생존 신호(하트비트)가 이보다 오래되면 비정상 종료로 본다
+    stale_run_hours: float | None = None  # 더 이상 쓰지 않는다(stale_run_minutes로 대체). 옛 설정 파일이 깨지지 않게 받기만 한다
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ from ..collectors.common import CollectorError
 from ..collectors.stock_master import fetch_stock_master
 from ..services.onboarding import MasterSyncReport, SeedReport, onboard_seeds, sync_master
 from .context import JobContext, build_context, setup_logging
-from .locks import claim_run, finish_run, job_lock
+from .locks import beat_run, claim_run, finish_run, job_lock
 
 JOB = "seed"
 
@@ -33,12 +33,19 @@ def run_seed(ctx: JobContext, progress: Callable[[int, int, str], None] | None =
         run_id = claim_run(ctx, JOB)
         if run_id is None:
             return SeedJobReport("skipped_running")
+        def on_progress(i: int, n: int, code: str) -> None:
+            beat_run(ctx, run_id)                      # 종목마다 생존 신호
+            if progress:
+                progress(i, n, code)
+
         try:
             master = fetch_stock_master(fdr=ctx.fdr, settings=ctx.settings.collector, sleep=ctx.sleep)
+            beat_run(ctx, run_id)
             with ctx.scope() as session:
                 sync = sync_master(session, master, db=ctx.db)
+            beat_run(ctx, run_id)
             seed = onboard_seeds(ctx.scope, master, ctx.calendar, ctx.now(), ctx.settings,
-                                 fdr=ctx.fdr, sleep=ctx.sleep, db=ctx.db, progress=progress)
+                                 fdr=ctx.fdr, sleep=ctx.sleep, db=ctx.db, progress=on_progress)
         except CollectorError as exc:
             finish_run(ctx, run_id, "failed", message=str(exc))
             return SeedJobReport("failed", run_id, error=str(exc))

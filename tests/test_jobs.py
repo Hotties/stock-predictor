@@ -8,11 +8,12 @@ import threading
 import time
 import unittest
 from dataclasses import replace
+from unittest import mock
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from app.jobs.context import JobContext
-from app.jobs.locks import claim_run, finish_run, job_lock, stock_lock
+from app.jobs.locks import beat_run, claim_run, finish_run, job_lock, stock_lock
 from app.jobs.run_backup import BackupResult, run_backup
 from app.jobs.run_onboard import run_onboard
 from app.jobs.run_refresh import run_refresh
@@ -269,6 +270,32 @@ class JobCases:
         self.assertEqual(rep.status, "skipped_running")
 
     # ---------------------------------------------------------------- 잠금과 실행 기록
+    def test_heartbeat_keeps_long_run_alive_and_silence_frees_it(self):
+        """시작한 지 오래돼도 신호가 최근이면 살아 있다. 신호가 끊긴 지 stale_run_minutes가 지나면 죽은 것으로 본다."""
+        t0 = NOW1
+        at = lambda m: self.ctx(make_fdr(), now=t0 + timedelta(minutes=m))
+        run = claim_run(at(0), "x")
+        self.assertTrue(beat_run(at(10), run))
+        self.assertIsNone(claim_run(at(20), "x"))                               # 시작 20분, 마지막 신호 10분 전: 살아 있다
+        self.assertIsNotNone(claim_run(at(45), "x"))                            # 마지막 신호가 35분 전: 죽은 것으로 닫고 새로 시작
+        self.assertFalse(beat_run(at(46), run))                                 # 닫힌 기록에는 신호가 가지 않는다
+        self.assertFalse(beat_run(at(46), None))                                # run_id가 없으면 아무것도 하지 않는다
+        self.assertTrue(any("이미 닫혀" in m for m in self.logs))
+
+    def test_refresh_sends_heartbeat_per_stock(self):
+        self.initial_state()
+        with mock.patch("app.jobs.run_refresh.beat_run", wraps=beat_run) as spy:
+            rep = run_refresh(self.ctx(make_fdr()), backup_fn=None)
+        self.assertEqual(rep.status, "success")
+        self.assertGreaterEqual(spy.call_count, rep.stocks_ok)
+
+    def test_seed_sends_heartbeat_per_stock(self):
+        seeds = ("005930", "196170", "950130")
+        with mock.patch("app.jobs.run_seed.beat_run", wraps=beat_run) as spy:
+            rep = run_seed(self.ctx(make_fdr(frames(seeds, DAYS1)), now=NOW1, settings=self.seed_settings()))
+        self.assertEqual(rep.status, "success")
+        self.assertGreaterEqual(spy.call_count, len(seeds))
+
     def test_claim_and_finish_run(self):
         ctx = self.ctx(make_fdr(), now=NOW1)
         first = claim_run(ctx, "x")

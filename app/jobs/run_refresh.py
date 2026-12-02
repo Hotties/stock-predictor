@@ -16,7 +16,7 @@ from ..collectors.stock_master import fetch_stock_master
 from ..services.onboarding import MasterSyncReport, sync_master
 from ..services.refresh import INDEX_SYMBOLS, IndexRefreshReport, StockRefreshReport, _db, refresh_indexes, refresh_stock
 from .context import JobContext, build_context, setup_logging
-from .locks import claim_run, finish_run, job_lock
+from .locks import beat_run, claim_run, finish_run, job_lock
 from .prediction_hook import PredictionHook
 from .run_backup import BackupResult, run_backup
 
@@ -94,6 +94,7 @@ def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hoo
         try:
             # B1 지수
             for sym in INDEX_SYMBOLS:
+                beat_run(ctx, run_id)
                 try:
                     with ctx.scope() as session:
                         reps = refresh_indexes(session, ctx.calendar, now, ctx.settings, symbols=(sym,), fdr=ctx.fdr, sleep=ctx.sleep, db=ctx.db)
@@ -104,11 +105,13 @@ def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hoo
                 except CollectorError as exc:
                     rep.index_failed.append((sym, str(exc)))
             # B2 종목 마스터(하루 한 번)
+            beat_run(ctx, run_id)
             _master_step(ctx, now, rep)
             # B3 편입 종목
             with ctx.scope() as session:
                 codes = [s.code for s in db.list_stocks(session, is_tracked=True, is_active=True)]
             for code in codes:
+                beat_run(ctx, run_id)                      # 종목마다 생존 신호(몇 분 넘게 끊기면 죽은 것으로 본다)
                 try:
                     with ctx.scope() as session:
                         r: StockRefreshReport = refresh_stock(session, code, ctx.calendar, now, ctx.settings, fdr=ctx.fdr, sleep=ctx.sleep, db=ctx.db)

@@ -217,7 +217,7 @@ def start_run(session: Session, job: str, now: datetime) -> int | None:
     확인과 기록을 따로 하지 않는다. active_job 열의 UNIQUE 제약이 "실행 중인 같은 작업은 하나"를 DB 안에서 보장하고,
     두 프로세스가 동시에 호출해도 하나만 성공한다. 실패하면 세션이 롤백되므로 이 호출은 자기 트랜잭션에서 한다.
     """
-    run = PipelineRun(job=job, started_at=now, status="running", active_job=job)
+    run = PipelineRun(job=job, started_at=now, status="running", active_job=job, heartbeat_at=now)
     session.add(run)
     try:
         session.flush()
@@ -240,24 +240,37 @@ def finish_run(
     )
 
 
+def touch_run(session: Session, run_id: int, now: datetime) -> bool:
+    """실행 중인 기록의 생존 신호(heartbeat_at)를 갱신한다. 이미 닫힌 기록이면 False(다른 쪽이 비정상 종료로 닫았을 수 있다)."""
+    result = session.execute(
+        update(PipelineRun).where(PipelineRun.id == run_id, PipelineRun.status == "running").values(heartbeat_at=now)
+    )
+    return result.rowcount > 0
+
+
+def _last_alive():
+    """마지막 생존 시각. 하트비트가 없는 옛 기록은 시작 시각을 쓴다."""
+    return func.coalesce(PipelineRun.heartbeat_at, PipelineRun.started_at)
+
+
 def is_running(session: Session, job: str, now: datetime, stale_after: timedelta) -> bool:
-    """같은 작업이 실행 중인지. stale_after보다 오래된 running은 비정상 종료로 보고 무시한다."""
+    """같은 작업이 실행 중인지. 마지막 생존 신호가 stale_after보다 오래된 running은 비정상 종료로 보고 무시한다."""
     cutoff = now - stale_after
     n = session.scalar(
         select(func.count()).select_from(PipelineRun).where(
-            PipelineRun.job == job, PipelineRun.status == "running", PipelineRun.started_at > cutoff
+            PipelineRun.job == job, PipelineRun.status == "running", _last_alive() > cutoff
         )
     )
     return bool(n)
 
 
 def close_stale_runs(session: Session, job: str, now: datetime, stale_after: timedelta) -> int:
-    """오래된 running 기록을 failed로 닫는다."""
+    """생존 신호가 끊긴 running 기록을 failed로 닫는다."""
     cutoff = now - stale_after
     result = session.execute(
         update(PipelineRun).where(
-            PipelineRun.job == job, PipelineRun.status == "running", PipelineRun.started_at <= cutoff
-        ).values(status="failed", finished_at=now, message="비정상 종료로 추정(오래된 running 기록)", active_job=None)
+            PipelineRun.job == job, PipelineRun.status == "running", _last_alive() <= cutoff
+        ).values(status="failed", finished_at=now, message="비정상 종료로 추정(생존 신호가 끊긴 running 기록)", active_job=None)
     )
     return result.rowcount
 

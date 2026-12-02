@@ -160,6 +160,33 @@ class RepoTest(unittest.TestCase):
         with session_scope(self.factory) as s:
             self.assertIsNotNone(repo.start_run(s, "refresh", now))       # 끝났으니 다시 가능
 
+    def test_heartbeat_extends_life_and_silence_ends_it(self):
+        t0 = datetime(2026, 11, 4, 7, 5)
+        stale = timedelta(minutes=15)
+        with session_scope(self.factory) as s:
+            run_id = repo.start_run(s, "refresh", t0)
+        with session_scope(self.factory) as s:
+            self.assertTrue(repo.touch_run(s, run_id, t0 + timedelta(minutes=10)))
+        with session_scope(self.factory) as s:
+            self.assertTrue(repo.is_running(s, "refresh", t0 + timedelta(minutes=20), stale))      # 마지막 신호가 10분 전
+            self.assertEqual(repo.close_stale_runs(s, "refresh", t0 + timedelta(minutes=20), stale), 0)
+            self.assertFalse(repo.is_running(s, "refresh", t0 + timedelta(minutes=40), stale))     # 마지막 신호가 30분 전
+            self.assertEqual(repo.close_stale_runs(s, "refresh", t0 + timedelta(minutes=40), stale), 1)
+        with session_scope(self.factory) as s:
+            self.assertFalse(repo.touch_run(s, run_id, t0 + timedelta(minutes=41)))                # 닫힌 기록
+        with session_scope(self.factory) as s:
+            self.assertFalse(repo.touch_run(s, 99999, t0))                                          # 없는 기록
+
+    def test_old_run_without_heartbeat_falls_back_to_started_at(self):
+        """하트비트가 없는 옛 기록(heartbeat_at이 NULL)은 시작 시각으로 판단한다."""
+        from app.db.models import PipelineRun
+        t0 = datetime(2026, 11, 4, 7, 5)
+        with session_scope(self.factory) as s:
+            s.add(PipelineRun(job="refresh", started_at=t0, status="running", active_job="refresh", heartbeat_at=None))
+        with session_scope(self.factory) as s:
+            self.assertTrue(repo.is_running(s, "refresh", t0 + timedelta(minutes=10), timedelta(minutes=15)))
+            self.assertFalse(repo.is_running(s, "refresh", t0 + timedelta(minutes=20), timedelta(minutes=15)))
+
     def test_stale_run_is_closed_and_frees_the_slot(self):
         now = datetime(2026, 11, 4, 7, 5)
         stale = timedelta(hours=6)
