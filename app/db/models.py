@@ -97,6 +97,12 @@ class ModelVersion(Base):
         CheckConstraint("n_days > 0", name="ck_model_n_days"),
         CheckConstraint("direction_acc BETWEEN 0 AND 1 AND baseline_acc BETWEEN 0 AND 1", name="ck_model_acc_range"),
         CheckConstraint("train_start <= train_end", name="ck_model_train_range"),
+        # "활성 모델은 하나"를 DB가 막는다. 활성일 때만 active_slot에 1을 넣고 아니면 NULL이라서, UNIQUE는 1이 둘이 되는 것만 막는다.
+        UniqueConstraint("active_slot", name="uq_model_active_slot"),
+        CheckConstraint(
+            "(is_active = 1 AND active_slot IS NOT NULL AND active_slot = 1) OR (is_active = 0 AND active_slot IS NULL)",
+            name="ck_model_active_consistent",   # CHECK는 식이 NULL이면 통과하므로 IS NOT NULL을 명시한다
+        ),
     )
 
     version: Mapped[str] = mapped_column(String(20), primary_key=True)
@@ -108,6 +114,7 @@ class ModelVersion(Base):
     baseline_acc: Mapped[float | None] = mapped_column(num(5, 4))
     mae: Mapped[float | None] = mapped_column(num(8, 4))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("0"))
+    active_slot: Mapped[int | None] = mapped_column(SmallInteger)       # 활성이면 1, 아니면 NULL. UNIQUE로 활성 하나를 보장
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 

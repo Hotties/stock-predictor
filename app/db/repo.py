@@ -357,11 +357,15 @@ def list_model_versions(session: Session) -> list[ModelVersion]:
 
 
 def activate_model(session: Session, version: str) -> None:
-    """version만 활성으로 만들고 나머지는 해제한다(한 번에 하나만 활성)."""
+    """version만 활성으로 만들고 나머지는 해제한다(한 번에 하나만 활성).
+
+    is_active와 active_slot을 함께 바꾼다. 해제를 먼저 하고 지정을 나중에 해야 UNIQUE(active_slot)에 걸리지 않는다.
+    두 곳에서 동시에 활성화하면 나중 쪽이 UNIQUE 위반(IntegrityError)으로 실패한다.
+    """
     if session.get(ModelVersion, version) is None:
         raise KeyError(f"없는 모델 버전입니다: {version}")
-    session.execute(update(ModelVersion).values(is_active=False))
-    session.execute(update(ModelVersion).where(ModelVersion.version == version).values(is_active=True))
+    session.execute(update(ModelVersion).values(is_active=False, active_slot=None))
+    session.execute(update(ModelVersion).where(ModelVersion.version == version).values(is_active=True, active_slot=1))
 
 
 def get_active_model(session: Session) -> ModelRecord | None:

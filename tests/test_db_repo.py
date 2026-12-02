@@ -252,6 +252,23 @@ class CheckConstraintTest(unittest.TestCase):
         self.rejects(ModelVersion(**base, n_days=500, train_start=date(2026, 2, 1), train_end=date(2026, 1, 1)))
         self.accepts(ModelVersion(**base, n_days=500, direction_acc=0.56, baseline_acc=0.48))
 
+    def test_only_one_active_model(self):
+        """활성 모델이 둘이 되는 것을 DB가 막고, activate_model은 활성을 옮길 수 있다."""
+        from sqlalchemy import func, select
+        from app.db.models import ModelVersion
+        for v in ("va", "vb"):
+            self.accepts(ModelVersion(version=v, method="ridge", n_days=500))
+        self.rejects(ModelVersion(version="vc", method="ridge", n_days=500, is_active=True))        # 활성인데 active_slot이 비어 있음
+        self.rejects(ModelVersion(version="vd", method="ridge", n_days=500, is_active=False, active_slot=1))
+        self.accepts(ModelVersion(version="ve", method="ridge", n_days=500, is_active=True, active_slot=1))
+        self.rejects(ModelVersion(version="vf", method="ridge", n_days=500, is_active=True, active_slot=1))   # 둘째 활성
+        with session_scope(self.factory) as s:
+            repo.activate_model(s, "va")                                  # 활성을 옮긴다
+        with session_scope(self.factory) as s:
+            repo.activate_model(s, "va")                                  # 이미 활성이어도 안전
+            self.assertEqual(s.scalar(select(func.count()).select_from(ModelVersion).where(ModelVersion.is_active == True)), 1)  # noqa: E712
+            self.assertEqual(repo.get_active_model(s).version, "va")
+
     def test_run_active_job_must_match_status(self):
         """running이면 active_job=job, 끝났으면 NULL이어야 한다(NULL 비우기를 잊으면 작업이 영영 막히는 실수를 막는다)."""
         from app.db.models import PipelineRun

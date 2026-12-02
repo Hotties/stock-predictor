@@ -106,7 +106,8 @@ erDiagram
 | `direction_acc` | 방향 적중률 | walk-forward 검증 결과. 0.54면 54% |
 | `baseline_acc` | 기준선 적중률 | direction_acc가 이보다 높아야 의미가 있음 |
 | `mae` | 평균 절대 오차(%p) | 예측과 실제 등락률 차이의 평균 |
-| `is_active` | 서비스 사용 여부 | 1인 버전이 화면 예측에 쓰임. 하나만 1로 유지(현재는 코드로만 보장) |
+| `is_active` | 서비스 사용 여부 | 1인 버전이 화면 예측에 쓰임. 하나만 1로 유지(`active_slot` 유일 제약으로 DB가 보장) |
+| `active_slot` | 활성 표시용 열 | 활성이면 1, 아니면 NULL. UNIQUE라서 활성 모델이 둘이 될 수 없음. `is_active`와 항상 일치(CHECK) |
 | `created_at` | 생성 시각 | 자동 기록 |
 
 ### model_weights: 버전별 가중치

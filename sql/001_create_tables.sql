@@ -132,9 +132,14 @@ CREATE TABLE IF NOT EXISTS model_versions (
     COMMENT '평균 절대 오차(%p). 예측 등락률과 실제 등락률 차이의 평균',
   is_active TINYINT(1) NOT NULL DEFAULT 0
     COMMENT '서비스 사용 여부. 1인 버전이 화면 예측에 쓰임(하나만 1로 유지)',
+  active_slot TINYINT
+    COMMENT '활성이면 1, 아니면 NULL. UNIQUE라서 활성 모델이 둘이 될 수 없음',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     COMMENT '버전 생성 시각(자동 기록)',
   PRIMARY KEY (version),
+  UNIQUE KEY uq_model_active_slot (active_slot),
+  CONSTRAINT ck_model_active_consistent CHECK (
+    (is_active = 1 AND active_slot IS NOT NULL AND active_slot = 1) OR (is_active = 0 AND active_slot IS NULL)),
   CONSTRAINT ck_model_n_days CHECK (n_days > 0),
   CONSTRAINT ck_model_acc_range CHECK (direction_acc BETWEEN 0 AND 1 AND baseline_acc BETWEEN 0 AND 1),
   CONSTRAINT ck_model_train_range CHECK (train_start <= train_end)
