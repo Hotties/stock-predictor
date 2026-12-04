@@ -415,6 +415,14 @@ def get_unsettled_predictions(session: Session, *, target_up_to: date, code: str
     return list(session.scalars(stmt.order_by(Prediction.target_date, Prediction.code)))
 
 
+def get_settled_predictions(session: Session, *, since_target: date, code: str | None = None) -> list[Prediction]:
+    """대상일이 since_target 이후이고 실제값이 이미 채워진 예측(실제값 다시 확인 대상)."""
+    stmt = select(Prediction).where(Prediction.actual_close.is_not(None), Prediction.target_date >= since_target)
+    if code is not None:
+        stmt = stmt.where(Prediction.code == code)
+    return list(session.scalars(stmt.order_by(Prediction.target_date, Prediction.code)))
+
+
 def set_prediction_actual(session: Session, prediction_id: int, actual_close: float, actual_return_pct: float, hit: bool) -> None:
     session.execute(
         update(Prediction).where(Prediction.id == prediction_id)

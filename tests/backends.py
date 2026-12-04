@@ -348,6 +348,10 @@ class FakeRepo:
         out = [p for p in self.preds if p.actual_close is None and p.target_date <= target_up_to and (code is None or p.code == code)]
         return sorted(out, key=lambda p: (p.target_date, p.code))
 
+    def get_settled_predictions(self, session, *, since_target, code=None):
+        out = [p for p in self.preds if p.actual_close is not None and p.target_date >= since_target and (code is None or p.code == code)]
+        return sorted(out, key=lambda p: (p.target_date, p.code))
+
     def set_prediction_actual(self, session, prediction_id, actual_close, actual_return_pct, hit):
         p = next(p for p in self.preds if p.id == prediction_id)
         p.actual_close, p.actual_return_pct, p.hit = actual_close, actual_return_pct, bool(hit)

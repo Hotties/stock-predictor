@@ -15,7 +15,7 @@ from tests.test_jobs import (BASE2, CAL, DAYS1, NOW1, SETTINGS, START2, TRACKED,
                              make_fdr, noop, onboard_stock, sync_master)
 
 FRI_OPEN = datetime(2026, 11, 6, 10, 0)      # 금요일 장중: 대상일 11/6 구간이 열려 있다
-FRI_CLOSED = datetime(2026, 11, 6, 17, 0)    # 금요일 장 마감 후: 구간 밖
+FRI_CLOSED = datetime(2026, 11, 6, 20, 30)    # 금요일 장 마감 후: 구간 밖
 MON_OPEN = datetime(2026, 11, 9, 10, 0)      # 다음 월요일 장중(대상일 11/9)
 
 

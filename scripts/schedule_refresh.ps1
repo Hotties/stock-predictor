@@ -31,7 +31,7 @@ $action  = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $cmdArgs -Workin
 
 $weekdays = "Monday","Tuesday","Wednesday","Thursday","Friday"
 $morning  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $weekdays -At "07:10"   # creates today's prediction (window 07:00-16:30)
-$evening  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $weekdays -At "17:00"   # loads today's close and fills actuals
+$evening  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $weekdays -At "20:15"   # loads today's final close (data settles ~20:00) and fills actuals
 $logon    = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME                # PC turned on late: catch up
 $logon.Delay = "PT3M"
 
@@ -44,7 +44,7 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($morning, 
     -Settings $settings -Principal $principal -Force | Out-Null
 
 Write-Host "Registered task: $TaskName"
-Write-Host "  triggers : Mon-Fri 07:10, Mon-Fri 17:00, and 3 minutes after logon"
+Write-Host "  triggers : Mon-Fri 07:10, Mon-Fri 20:15, and 3 minutes after logon"
 Write-Host "  command  : $python -m app.jobs.run_refresh"
 Write-Host "  log      : $log"
 Write-Host "Test now   : Start-ScheduledTask -TaskName $TaskName"

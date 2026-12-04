@@ -8,7 +8,7 @@ DB 함수는 db 인자(기본: app.db.repo)로 받는다.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -48,7 +48,7 @@ def create_prediction(
     state: PredictionState = calendar.prediction_state(now)
     if not state.is_open:
         return PredictionOutcome("closed", code, next_open_at=state.next_open_at,
-                                 reason="예측 가능 구간이 아닙니다(미국 마감 후 07:00 ~ 대상일 16:30)")
+                                 reason="예측 가능 구간이 아닙니다(미국 마감 후 07:00 ~ 대상일 장 마감 16:30)")
     w = state.open_window
     stock = db.get_stock(session, code)
     if stock is None or not stock.is_active:
@@ -102,10 +102,13 @@ def create_prediction(
 
 
 # ------------------------------------------------------------------ 실제값 채우기
+RESETTLE_LOOKBACK_DAYS = 10    # 이미 채운 실제값을 다시 확인하는 기간(달력일). 일봉이 하루 이틀 뒤에 고쳐지는 경우를 덮는다
+
 @dataclass
 class FillReport:
     settled: int = 0      # 실제값을 채운 예측 수
     pending: int = 0      # 대상일 종가가 DB에 아직 없어 못 채운 예측 수
+    revised: int = 0      # 이미 채운 실제값이 지금 일봉과 달라 다시 계산한 예측 수
 
 
 def _sign(x: float) -> int:
@@ -119,21 +122,46 @@ def fill_actuals(
 
     실제 등락률은 DB의 일봉으로 계산한다(예측을 저장한 뒤 수정주가가 바뀌어도 두 종가가 같은 기준이 되도록).
     방향 적중은 예상 등락률과 실제 등락률의 부호가 같을 때다(둘 다 0이면 적중).
+    이미 채운 최근 예측도 매번 다시 계산해, 일봉이 나중에 고쳐졌으면 실제값을 바로잡는다(revised).
     """
     db = _db(db)
     confirmed = calendar.latest_base_date(now)                      # 마지막 확정 종가일
     rep = FillReport()
     for p in db.get_unsettled_predictions(session, target_up_to=confirmed, code=code):
-        actual = db.get_close_on(session, p.code, p.target_date)
-        if actual is None:
+        values = _settled_values(session, db, p)
+        if values is None:
             rep.pending += 1
             continue
-        base = db.get_close_on(session, p.code, p.base_date) or p.base_close
-        actual_pct = (float(actual) / float(base) - 1.0) * 100.0
-        hit = _sign(p.pred_return_pct) == _sign(actual_pct)
-        db.set_prediction_actual(session, p.id, float(actual), actual_pct, hit)
+        db.set_prediction_actual(session, p.id, *values)
         rep.settled += 1
+    # 일봉은 나중에 고쳐질 수 있다(확정 전 종가로 이미 채운 경우). 최근 예측만 다시 계산해 달라진 것을 고친다.
+    for p in db.get_settled_predictions(session, since_target=confirmed - timedelta(days=RESETTLE_LOOKBACK_DAYS), code=code):
+        values = _settled_values(session, db, p)
+        if values is not None and _differs(p, values):
+            db.set_prediction_actual(session, p.id, *values)
+            rep.revised += 1
     return rep
+
+
+def _settled_values(session: Any, db, p) -> tuple[float, float, bool] | None:
+    """DB의 일봉으로 (실제 종가, 실제 등락률, 적중)을 계산한다. 대상일 종가가 없으면 None."""
+    actual = db.get_close_on(session, p.code, p.target_date)
+    if actual is None:
+        return None
+    base = db.get_close_on(session, p.code, p.base_date) or p.base_close
+    actual_pct = (float(actual) / float(base) - 1.0) * 100.0
+    return float(actual), actual_pct, _sign(p.pred_return_pct) == _sign(actual_pct)
+
+
+def _differs(p, values: tuple[float, float, bool]) -> bool:
+    """저장된 실제값이 새로 계산한 값과 다른가. 반올림 오차(0.01원, 0.01%, 등락률 0.0005)는 무시한다."""
+    actual, pct, hit = values
+    stored = float(p.actual_close)
+    if abs(actual - stored) > max(0.01, abs(stored) * 1e-4):
+        return True
+    if p.actual_return_pct is None or abs(pct - float(p.actual_return_pct)) > 0.0005:
+        return True
+    return bool(p.hit) != bool(hit)
 
 
 # ------------------------------------------------------------------ 화면에 보여 줄 예측

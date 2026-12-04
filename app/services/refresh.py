@@ -24,7 +24,7 @@ INDEX_SYMBOLS = ("KOSPI", "KOSDAQ", "US500")
 KR_INDEX_SYMBOLS = ("KOSPI", "KOSDAQ")
 PRICE_OVERLAP_DAYS = 10     # 종목: 마지막 적재일 앞쪽으로 이만큼 겹쳐 받아 수정주가 변경을 확인한다
 INDEX_OVERLAP_DAYS = 7      # 지수: 등락률 계산용으로 겹쳐 받는다
-DATA_DELAY_GRACE = timedelta(hours=3)   # 장 마감 확정 후 이 시간 안에는 당일 일봉이 없어도 거래정지로 단정하지 않는다
+DATA_DELAY_GRACE = timedelta(hours=1)   # 일봉 확정 시각(data_final_time) 후 이 시간 안에는 당일 일봉이 없어도 거래정지로 단정하지 않는다
 
 
 def _fmt(dates, limit: int = 5) -> str:
@@ -163,7 +163,7 @@ def refresh_stock(
         db.set_last_loaded_date(session, code, new_last)
 
     # 일봉 기준 지원 판정. 장 마감 직후에는 데이터 소스가 늦을 수 있어 당일 일봉이 없다고 바로 거래정지로 보지 않는다.
-    grace_end = datetime.combine(today, settings.schedule.close_confirm_time) + DATA_DELAY_GRACE
+    grace_end = datetime.combine(today, settings.schedule.data_final_time) + DATA_DELAY_GRACE
     pending = base == today and now_n < grace_end and (new_last is None or new_last < base)
     decision = None
     if pending:

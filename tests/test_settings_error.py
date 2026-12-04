@@ -19,7 +19,7 @@ class SettingsTest(unittest.TestCase):
         s = load_settings(PROJECT_ROOT / "config" / "settings.toml", environ={})
         self.assertEqual((s.scoring.ma_k, s.scoring.market_div, s.scoring.us_div, s.scoring.volume_ln_base), (1.5, 2.7, 2.5, 4.0))
         self.assertEqual(s.history.load_trading_days, 870)
-        self.assertEqual(s.schedule.close_confirm_time, time(16, 30))
+        self.assertEqual((s.schedule.market_close_time, s.schedule.data_final_time), (time(16, 30), time(20, 10)))
         self.assertEqual(s.schedule.prediction_open_time, time(7, 0))
         self.assertEqual((s.seed.kospi_count, s.seed.kosdaq_count), (70, 30))
 

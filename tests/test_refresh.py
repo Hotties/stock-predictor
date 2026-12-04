@@ -63,9 +63,9 @@ class StockRefreshCases:
             return self.db.get_prices(s, code)
 
     def load_initial(self):
-        """수요일 장 마감 후(11/4 17:00)에 870거래일을 처음 적재한다."""
+        """수요일 일봉 확정 후(11/4 20:30)에 870거래일을 처음 적재한다."""
         self.add_stock()
-        now = dt(2026, 11, 4, 17, 0)
+        now = dt(2026, 11, 4, 20, 30)
         base, start = window(now)
         days = kr_days(CAL, start, base)
         self.assertEqual(len(days), 870)
@@ -76,7 +76,7 @@ class StockRefreshCases:
     # ---- 시험
     def test_full_load(self):
         self.add_stock()
-        now = dt(2026, 11, 4, 17, 0)
+        now = dt(2026, 11, 4, 20, 30)
         base, start = window(now)
         days = kr_days(CAL, start, base)
         fdr = RangeFakeFdr(prices={CODE: price_df(days)})
@@ -96,7 +96,7 @@ class StockRefreshCases:
 
     def test_incremental_writes_only_new_rows(self):
         days, fdr = self.load_initial()
-        now2 = dt(2026, 11, 5, 17, 0)
+        now2 = dt(2026, 11, 5, 20, 30)
         days2 = days + [date(2026, 11, 5)]
         fdr.prices[CODE] = price_df(days2)
         rep = self.refresh(now2, fdr)
@@ -113,7 +113,7 @@ class StockRefreshCases:
     def test_up_to_date_stock_is_not_fetched_again(self):
         days, _ = self.load_initial()
         fdr2 = RangeFakeFdr(prices={CODE: price_df(days)})
-        rep = self.refresh(dt(2026, 11, 4, 17, 0), fdr2)                  # 같은 기준일에 다시 실행
+        rep = self.refresh(dt(2026, 11, 4, 20, 30), fdr2)                  # 같은 기준일에 다시 실행
         self.assertEqual(fdr2.calls, [])                                   # 네트워크를 쓰지 않는다
         self.assertEqual((rep.rows_written, rep.full_reload), (0, False))
         self.assertTrue(rep.decision.supported)                            # 지원 판정은 DB의 일봉으로 계속 한다
@@ -121,7 +121,7 @@ class StockRefreshCases:
 
     def test_split_triggers_full_reload(self):
         days, fdr = self.load_initial()
-        now2 = dt(2026, 11, 5, 17, 0)
+        now2 = dt(2026, 11, 5, 20, 30)
         days2 = days + [date(2026, 11, 5)]
         adjusted = price_df(days2)
         adjusted[["Open", "High", "Low", "Close"]] = adjusted[["Open", "High", "Low", "Close"]] / 50   # 수정주가가 바뀜
@@ -151,18 +151,30 @@ class StockRefreshCases:
         base2 = date(2026, 11, 5)
         seq = kr_days(CAL, base2 - timedelta(days=200), base2)[-121:]
         fdr = RangeFakeFdr(prices={CODE: price_df(seq[:120])})
-        rep1 = self.refresh(dt(2026, 11, 4, 17, 0), fdr)
+        rep1 = self.refresh(dt(2026, 11, 4, 20, 30), fdr)
         self.assertEqual(rep1.decision.reason, Reason.NEW_LISTING)
         self.assertFalse(self.stock().is_active)
         fdr.prices[CODE] = price_df(seq)
-        rep2 = self.refresh(dt(2026, 11, 5, 17, 0), fdr)
+        rep2 = self.refresh(dt(2026, 11, 5, 20, 30), fdr)
         self.assertEqual(rep2.rows_written, 1)
         self.assertTrue(rep2.decision.supported)
         self.assertTrue(self.stock().is_active)
 
+    def test_todays_bar_is_not_stored_before_it_is_final(self):
+        """일봉 확정 시각(20:10) 전에는 오늘 행이 받아져 있어도 저장하지 않는다(값이 계속 바뀌는 중이라서)."""
+        self.add_stock()
+        before = dt(2026, 11, 4, 20, 9)
+        base, start = window(before)
+        self.assertEqual(base, date(2026, 11, 3))                          # 20:09의 기준일은 전 거래일
+        fdr = RangeFakeFdr(prices={CODE: price_df(kr_days(CAL, start, date(2026, 11, 4)))})   # 제공처에는 11/4 행이 이미 있다
+        rep = self.refresh(before, fdr)
+        self.assertEqual(rep.last_loaded_date, date(2026, 11, 3))
+        after = self.refresh(dt(2026, 11, 4, 20, 10), fdr)                 # 확정 시각이 되면 받는다
+        self.assertEqual(after.last_loaded_date, date(2026, 11, 4))
+
     def test_suspended_by_zero_volume(self):
         self.add_stock()
-        now = dt(2026, 11, 4, 17, 0)
+        now = dt(2026, 11, 4, 20, 30)
         base, start = window(now)
         rep = self.refresh(now, RangeFakeFdr(prices={CODE: price_df(kr_days(CAL, start, base), last_volume=0.0)}))
         self.assertEqual(rep.decision.reason, Reason.SUSPENDED)
@@ -170,22 +182,22 @@ class StockRefreshCases:
 
     def test_missing_base_row_is_pending_then_suspended(self):
         self.add_stock()
-        base, start = window(dt(2026, 11, 4, 17, 0))
+        base, start = window(dt(2026, 11, 4, 20, 30))
         through_prev = kr_days(CAL, start, date(2026, 11, 3))              # 11/4 일봉이 아직 없음
         fdr = RangeFakeFdr(prices={CODE: price_df(through_prev)})
-        early = self.refresh(dt(2026, 11, 4, 17, 0), fdr)                  # 장 마감 직후: 데이터 지연일 수 있음
+        early = self.refresh(dt(2026, 11, 4, 20, 30), fdr)                  # 일봉 확정 직후: 데이터 지연일 수 있음
         self.assertTrue(early.pending)
         self.assertIsNone(early.decision)
         self.assertTrue(any("아직" in w for w in early.warnings))
         self.assertTrue(self.stock().is_active)                            # 지원 여부를 바꾸지 않는다
-        late = self.refresh(dt(2026, 11, 4, 20, 0), fdr)                   # 19:30 이후에도 없으면 거래정지로 본다
+        late = self.refresh(dt(2026, 11, 4, 21, 30), fdr)                  # 일봉 확정(20:10) 뒤 유예(1시간)가 지나도 없으면 거래정지로 본다
         self.assertFalse(late.pending)
         self.assertEqual(late.decision.reason, Reason.SUSPENDED)
         self.assertFalse(self.stock().is_active)
 
     def test_no_data(self):
         self.add_stock()
-        rep = self.refresh(dt(2026, 11, 4, 20, 0), RangeFakeFdr(prices={CODE: price_df([])}))
+        rep = self.refresh(dt(2026, 11, 4, 21, 30), RangeFakeFdr(prices={CODE: price_df([])}))
         self.assertEqual(rep.rows_written, 0)
         self.assertEqual(rep.decision.reason, Reason.NO_DATA)
         self.assertIsNone(self.stock().last_loaded_date)
@@ -194,14 +206,14 @@ class StockRefreshCases:
         self.add_stock()
         fdr = RangeFakeFdr(prices={CODE: price_df([])}, fail_times={CODE: 99})
         with self.assertRaises(CollectorError):
-            self.refresh(dt(2026, 11, 4, 17, 0), fdr)
+            self.refresh(dt(2026, 11, 4, 20, 30), fdr)
         with self.be.scope() as s:
             self.assertIsNone(self.db.get_last_price_date(s, CODE))
         self.assertIsNone(self.stock().last_loaded_date)
 
     def test_unknown_stock(self):
         with self.assertRaises(KeyError):
-            self.refresh(dt(2026, 11, 4, 17, 0), RangeFakeFdr(), code="999999")
+            self.refresh(dt(2026, 11, 4, 20, 30), RangeFakeFdr(), code="999999")
 
     def test_failure_in_adjusted_reload_rolls_back_the_delete(self):
         if not self.be.supports_rollback:
@@ -211,7 +223,7 @@ class StockRefreshCases:
         adjusted[["Open", "High", "Low", "Close"]] = adjusted[["Open", "High", "Low", "Close"]] / 50
         flaky = FailOnNthFdr(prices={CODE: adjusted}, fail_from=2)       # 겹침 확인은 되고, 전체 재적재 호출에서 실패
         with self.assertRaises(CollectorError):
-            self.refresh(dt(2026, 11, 5, 17, 0), flaky)
+            self.refresh(dt(2026, 11, 5, 20, 30), flaky)
         df = self.prices()
         self.assertEqual(len(df), 870)                                    # 삭제가 되돌려져 원래 데이터가 남는다
         self.assertEqual(df["close"].iloc[0], 1000.0)
@@ -234,7 +246,7 @@ class IndexRefreshCases:
         self.addCleanup(self.be.close)
         self.db = self.be.db
         self.now1 = dt(2026, 11, 4, 5, 0)       # 새벽: 한국 기준일 11/3, 미국은 월요일(11/2) 세션까지 확정
-        self.now2 = dt(2026, 11, 4, 17, 0)      # 오후: 한국 기준일 11/4, 미국은 화요일(11/3) 세션까지 확정
+        self.now2 = dt(2026, 11, 4, 20, 30)      # 오후: 한국 기준일 11/4, 미국은 화요일(11/3) 세션까지 확정
         base, self.start = window(self.now1)
         self.kr = kr_days(CAL, self.start, date(2026, 11, 4))               # 11/4(장중) 행이 섞여 있음
         d, self.us = self.start, []

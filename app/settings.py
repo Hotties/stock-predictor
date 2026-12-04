@@ -58,8 +58,9 @@ class CollectorSettings:
 
 @dataclass(frozen=True)
 class ScheduleSettings:
-    close_confirm_time: time = time(16, 30)
-    prediction_open_time: time = time(7, 0)
+    market_close_time: time = time(16, 30)    # 예측 구간의 끝(대상일). 이 시각 이후에는 그날 예측을 만들지 않는다
+    data_final_time: time = time(20, 10)      # 이 시각 이후에 당일 일봉을 확정으로 본다(데이터 제공처가 20시 무렵에 고정함)
+    prediction_open_time: time = time(7, 0)   # 미국 마감 뒤 예측이 열리는 시각
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,8 @@ def _build(cls, table: dict, section: str):
 
 
 def _validate(s: Settings) -> None:
+    if s.schedule.data_final_time < s.schedule.market_close_time:
+        raise ValueError("[schedule] data_final_time은 market_close_time보다 빠를 수 없습니다")
     sc = s.scoring
     for name in ("ma_k", "market_div", "us_div"):
         if getattr(sc, name) <= 0:
@@ -169,7 +172,11 @@ def load_settings(path=None, environ=None) -> Settings:
         db["password"] = environ[ENV_DB_PASSWORD]
 
     sched = dict(data.get("schedule", {}))
-    for key in ("close_confirm_time", "prediction_open_time"):
+    # 옛 설정 close_confirm_time은 예측 마감 시각의 뜻으로만 이어받는다(일봉 확정은 data_final_time으로 분리됨)
+    if "close_confirm_time" in sched:
+        legacy = sched.pop("close_confirm_time")
+        sched.setdefault("market_close_time", legacy)
+    for key in ("market_close_time", "data_final_time", "prediction_open_time"):
         if key in sched:
             sched[key] = parse_hhmm(sched[key])
 

@@ -126,6 +126,19 @@ class M2DbCases:
             self.assertEqual(p.pred_return_pct, 0.9)                    # 예측값은 갱신
             self.assertEqual((p.actual_close, p.actual_return_pct, p.hit), (50500.0, 1.0, True))   # 실제값은 유지
 
+    def test_settled_predictions_since_target(self):
+        with self.be.scope() as s:
+            for b in [date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)]:
+                self.db.upsert_prediction(s, pred_row(b, b + timedelta(days=1)))
+        with self.be.scope() as s:
+            self.assertEqual(self.db.get_settled_predictions(s, since_target=date(2026, 11, 1)), [])      # 채운 것이 없으면 비어 있다
+            for p in self.db.get_unsettled_predictions(s, target_up_to=date(2026, 11, 5)):
+                self.db.set_prediction_actual(s, p.id, 50000.0, 0.5, True)
+        with self.be.scope() as s:
+            got = self.db.get_settled_predictions(s, since_target=date(2026, 11, 4))
+            self.assertEqual([p.target_date for p in got], [date(2026, 11, 4), date(2026, 11, 5)])    # 대상일 기준 경계 포함
+            self.assertEqual(self.db.get_settled_predictions(s, since_target=date(2026, 11, 1), code="000660"), [])
+
     def test_unsettled_and_recent_hits(self):
         base = [date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4), date(2026, 11, 5)]
         with self.be.scope() as s:

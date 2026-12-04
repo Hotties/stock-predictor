@@ -19,7 +19,7 @@ class SettingsTest(unittest.TestCase):
         s = load_settings(PROJECT_ROOT / "config" / "settings.example.toml", environ={})
         self.assertEqual((s.scoring.ma_k, s.scoring.market_div, s.scoring.us_div, s.scoring.volume_ln_base), (1.5, 2.7, 2.5, 4.0))
         self.assertEqual(s.history.load_trading_days, 870)
-        self.assertEqual(s.schedule.close_confirm_time, time(16, 30))
+        self.assertEqual((s.schedule.market_close_time, s.schedule.data_final_time), (time(16, 30), time(20, 10)))
         self.assertEqual(s.schedule.prediction_open_time, time(7, 0))
         self.assertEqual((s.seed.kospi_count, s.seed.kosdaq_count), (70, 30))
 
@@ -54,7 +54,15 @@ class SettingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_settings(write_toml("[history]\nload_trading_days = 100\n"), environ={})
         with self.assertRaises(ValueError):
-            load_settings(write_toml('[schedule]\nclose_confirm_time = "4:30pm"\n'), environ={})
+            load_settings(write_toml('[schedule]\nmarket_close_time = "4:30pm"\n'), environ={})
+
+    def test_schedule_times_split_and_legacy_key(self):
+        s = load_settings(write_toml('[schedule]\nmarket_close_time = "15:30"\ndata_final_time = "20:00"\n'), environ={})
+        self.assertEqual((s.schedule.market_close_time, s.schedule.data_final_time), (time(15, 30), time(20, 0)))
+        old = load_settings(write_toml('[schedule]\nclose_confirm_time = "16:00"\n'), environ={})   # 옛 설정 파일도 깨지지 않는다
+        self.assertEqual((old.schedule.market_close_time, old.schedule.data_final_time), (time(16, 0), time(20, 10)))
+        with self.assertRaises(ValueError):
+            load_settings(write_toml('[schedule]\nmarket_close_time = "16:30"\ndata_final_time = "16:00"\n'), environ={})
 
     def test_dump_command_setting(self):
         s = load_settings(write_toml("[paths]\ndump_command = 'C:\\Program Files\\MariaDB\\bin\\mariadb-dump.exe'\n"), environ={})

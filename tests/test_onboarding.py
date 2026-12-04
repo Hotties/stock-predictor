@@ -14,7 +14,7 @@ from tests.test_calendar import make
 from tests.test_collectors import FakeFdr, master_listings
 
 CAL = make()
-NOW = datetime(2026, 11, 4, 17, 0)           # 수요일 장 마감 후
+NOW = datetime(2026, 11, 4, 20, 30)           # 수요일 장 마감 후
 BASE = CAL.latest_base_date(NOW)
 START = CAL.start_date_for_history(BASE, 870)
 DAYS = kr_days(CAL, START, BASE)

@@ -43,6 +43,10 @@ def make():
     )
 
 
+def make_cal_with_times(market_close, data_final):
+    return TradingCalendar(kr=FakeSource(), us=FakeSource(), market_close_time=market_close, data_final_time=data_final)
+
+
 def dt(y, m, d, hh=0, mm=0):
     return datetime(y, m, d, hh, mm)
 
@@ -73,7 +77,9 @@ class KoreanTradingDayTest(unittest.TestCase):
         c = self.cal
         self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 15, 0)), date(2026, 11, 3))
         self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 16, 29)), date(2026, 11, 3))
-        self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 16, 30)), date(2026, 11, 4))   # 확정 시각 포함
+        self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 16, 30)), date(2026, 11, 3))   # 장 마감 시각이어도 일봉은 아직 확정 전
+        self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 20, 9)), date(2026, 11, 3))
+        self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 20, 10)), date(2026, 11, 4))   # 일봉 확정 시각 포함
         self.assertEqual(c.latest_base_date(dt(2026, 11, 4, 23, 59)), date(2026, 11, 4))
         self.assertEqual(c.latest_base_date(dt(2026, 10, 31, 12, 0)), date(2026, 10, 30))  # 토요일
         self.assertEqual(c.latest_base_date(dt(2026, 11, 2, 8, 0)), date(2026, 10, 30))    # 월요일 아침
@@ -83,9 +89,9 @@ class KoreanTradingDayTest(unittest.TestCase):
     def test_latest_base_date_accepts_timezone(self):
         c = self.cal
         utc = timezone.utc
-        # UTC 07:00 = KST 16:00 (확정 전), UTC 08:00 = KST 17:00 (확정 후)
-        self.assertEqual(c.latest_base_date(datetime(2026, 11, 4, 7, 0, tzinfo=utc)), date(2026, 11, 3))
-        self.assertEqual(c.latest_base_date(datetime(2026, 11, 4, 8, 0, tzinfo=utc)), date(2026, 11, 4))
+        # UTC 08:00 = KST 17:00 (확정 전), UTC 11:10 = KST 20:10 (확정 후)
+        self.assertEqual(c.latest_base_date(datetime(2026, 11, 4, 8, 0, tzinfo=utc)), date(2026, 11, 3))
+        self.assertEqual(c.latest_base_date(datetime(2026, 11, 4, 11, 10, tzinfo=utc)), date(2026, 11, 4))
 
     def test_start_date_for_history(self):
         c = self.cal
@@ -160,10 +166,10 @@ class PredictionWindowTest(unittest.TestCase):
         self.assertEqual((w.start, w.end), (dt(2026, 10, 31, 7, 0), dt(2026, 11, 2, 16, 30)))
 
     def test_us_holiday_pushes_start_to_base_close(self):
-        # 11/4(수) 미국 휴장 -> 11/5(목) 예측은 미국 정보가 화요일 것이고, 기준일(수) 종가 확정 16:30에 열린다
+        # 11/4(수) 미국 휴장 -> 11/5(목) 예측은 미국 정보가 화요일 것이고, 기준일(수) 일봉이 확정되는 20:10에 열린다
         w = self.cal.prediction_window(date(2026, 11, 5))
         self.assertEqual((w.base_date, w.us_date), (date(2026, 11, 4), date(2026, 11, 3)))
-        self.assertEqual(w.start, dt(2026, 11, 4, 16, 30))
+        self.assertEqual(w.start, dt(2026, 11, 4, 20, 10))
         self.assertEqual(w.end, dt(2026, 11, 5, 16, 30))
 
     def test_after_korean_holiday(self):
@@ -217,11 +223,24 @@ class PredictionStateTest(unittest.TestCase):
         s = self.cal.prediction_state(dt(2026, 11, 1, 23, 0))   # 일요일 밤도 열려 있음
         self.assertEqual(s.open_window.target_date, date(2026, 11, 2))
 
-    def test_us_holiday_windows_touch_but_do_not_overlap(self):
+    def test_us_holiday_windows_have_a_gap_until_daily_bar_is_final(self):
         s = self.cal.prediction_state(dt(2026, 11, 4, 16, 29))
         self.assertEqual(s.open_window.target_date, date(2026, 11, 4))
-        s = self.cal.prediction_state(dt(2026, 11, 4, 16, 30))   # 같은 시각에 수요일 구간은 끝나고 목요일 구간이 열린다
+        s = self.cal.prediction_state(dt(2026, 11, 4, 16, 30))   # 수요일 구간은 장 마감(16:30)에 끝난다
+        self.assertIsNone(s.open_window)
+        self.assertEqual((s.last_window.target_date, s.next_window.target_date), (date(2026, 11, 4), date(2026, 11, 5)))
+        s = self.cal.prediction_state(dt(2026, 11, 4, 20, 9))    # 기준일(수) 일봉이 확정되기 전이라 목요일 구간은 아직 안 열림
+        self.assertIsNone(s.open_window)
+        s = self.cal.prediction_state(dt(2026, 11, 4, 20, 10))   # 일봉 확정 시각에 목요일 구간이 열린다
         self.assertEqual(s.open_window.target_date, date(2026, 11, 5))
+
+    def test_market_close_and_data_final_times_are_independent(self):
+        """예측 마감(대상일 장 마감)과 일봉 확정 시각은 별개다. 확정 시각이 늦어도 예측 구간의 끝은 늦춰지지 않는다."""
+        w = self.cal.prediction_window(date(2026, 11, 4))
+        self.assertEqual(w.end, dt(2026, 11, 4, 16, 30))
+        self.assertEqual((self.cal.market_close_time, self.cal.data_final_time), (time(16, 30), time(20, 10)))
+        with self.assertRaises(ValueError):
+            make_cal_with_times(time(16, 30), time(15, 0))      # 확정 시각이 마감보다 빠를 수는 없다
 
     def test_at_most_one_window_open_and_state_is_consistent(self):
         c = self.cal

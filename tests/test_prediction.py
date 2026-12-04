@@ -24,7 +24,7 @@ CODE = "005930"
 BASE, TARGET = date(2026, 11, 2), date(2026, 11, 3)
 OPEN_NOW = datetime(2026, 11, 3, 10, 0)           # 화요일 장중: 구간이 열려 있음
 BEFORE_OPEN = datetime(2026, 11, 3, 6, 0)         # 화요일 06:00: 대기 구간(미국 마감 전)
-AFTER_CLOSE = datetime(2026, 11, 3, 17, 0)        # 화요일 장 마감 후: 화요일 종가 확정
+AFTER_CLOSE = datetime(2026, 11, 3, 20, 30)        # 화요일 장 마감 후: 화요일 종가 확정
 
 
 def walk(days, vol, base, seed):
@@ -245,6 +245,60 @@ class PredictionCases:
         self.assertEqual(bool(p.hit), sign_pred > 0)                                  # 실제 +2%이므로 예상이 양수면 적중
         with self.be.scope() as s:
             self.assertEqual(fill_actuals(s, CAL, AFTER_CLOSE, db=self.db).settled, 0)   # 다시 불러도 이미 채운 건 건드리지 않음
+
+    def _put_target_close(self, close):
+        with self.be.scope() as s:
+            frame = pd.DataFrame({"open": [close], "high": [close], "low": [close], "close": [close],
+                                  "volume": [5000.0], "change_pct": [0.0]}, index=pd.DatetimeIndex([pd.Timestamp(TARGET)]))
+            self.db.upsert_prices(s, CODE, frame)
+
+    def test_fill_actuals_revises_when_close_changes_later(self):
+        """확정 전 종가로 채운 실제값은, 일봉이 고쳐지면 다음 호출에서 지금 일봉 기준으로 다시 계산된다."""
+        self.seed()
+        self.create()
+        with self.be.scope() as s:
+            base_close = self.db.get_close_on(s, CODE, BASE)
+        self._put_target_close(round(base_close * 1.02, 2))                            # 확정 전 값: +2%
+        with self.be.scope() as s:
+            self.assertEqual(fill_actuals(s, CAL, AFTER_CLOSE, db=self.db).settled, 1)
+        first = self.pred_rows()[0]
+        self.assertEqual((first.hit is not None), True)
+        self._put_target_close(round(base_close * 0.97, 2))                            # 나중에 확정된 값: -3%
+        with self.be.scope() as s:
+            rep = fill_actuals(s, CAL, AFTER_CLOSE, db=self.db)
+        self.assertEqual((rep.settled, rep.revised), (0, 1))
+        p = self.pred_rows()[0]
+        self.assertAlmostEqual(p.actual_close, round(base_close * 0.97, 2), places=2)
+        self.assertAlmostEqual(p.actual_return_pct, (round(base_close * 0.97, 2) / base_close - 1) * 100, places=3)
+        sign_pred = (p.pred_return_pct > 0) - (p.pred_return_pct < 0)
+        self.assertEqual(bool(p.hit), sign_pred < 0)                                   # 실제가 하락으로 바뀌었으니 적중도 따라 바뀐다
+
+    def test_fill_actuals_leaves_unchanged_alone(self):
+        self.seed()
+        self.create()
+        with self.be.scope() as s:
+            base_close = self.db.get_close_on(s, CODE, BASE)
+        self._put_target_close(round(base_close * 1.02, 2))
+        with self.be.scope() as s:
+            fill_actuals(s, CAL, AFTER_CLOSE, db=self.db)
+        with self.be.scope() as s:
+            rep = fill_actuals(s, CAL, AFTER_CLOSE, db=self.db)
+        self.assertEqual((rep.settled, rep.revised), (0, 0))                           # 같은 값이면 고치지 않는다
+
+    def test_fill_actuals_does_not_revise_old_predictions(self):
+        """다시 확인하는 기간(RESETTLE_LOOKBACK_DAYS)보다 오래된 예측은 건드리지 않는다."""
+        self.seed()
+        self.create()
+        with self.be.scope() as s:
+            base_close = self.db.get_close_on(s, CODE, BASE)
+        self._put_target_close(round(base_close * 1.02, 2))
+        with self.be.scope() as s:
+            fill_actuals(s, CAL, AFTER_CLOSE, db=self.db)
+        self._put_target_close(round(base_close * 0.97, 2))
+        with self.be.scope() as s:
+            rep = fill_actuals(s, CAL, datetime(2026, 12, 31, 18, 0), db=self.db)      # 대상일에서 한 달 넘게 지난 시점
+        self.assertEqual(rep.revised, 0)
+        self.assertAlmostEqual(self.pred_rows()[0].actual_close, round(base_close * 1.02, 2), places=2)
 
     def test_hit_rule_signs(self):
         self.seed()

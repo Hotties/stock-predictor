@@ -5,7 +5,7 @@
 - 달력의 지원 범위를 벗어난 날짜를 물으면 CalendarRangeError를 낸다(조용히 틀린 답을 내지 않는다).
 
 예측 가능 구간(대상일 T):
-  시작 = max( T보다 앞선 가장 최근 미국 거래일의 다음 날 07:00, 기준일(T 직전 한국 거래일) 16:30 )
+  시작 = max( T보다 앞선 가장 최근 미국 거래일의 다음 날 07:00, 기준일(T 직전 한국 거래일)의 일봉 확정 시각 20:10 )
   끝   = T 16:30
   구간은 [시작, 끝) 반열린 구간이라 서로 겹치지 않는다. 구간 밖(대기 구간)에는 새 예측을 만들지 않는다.
 """
@@ -122,9 +122,12 @@ class TradingCalendar:
         kr: SessionSource,
         us: SessionSource,
         extra_holidays: Iterable[date] = (),
-        close_confirm_time: time = time(16, 30),
+        market_close_time: time = time(16, 30),
+        data_final_time: time = time(20, 10),
         prediction_open_time: time = time(7, 0),
     ):
+        if data_final_time < market_close_time:
+            raise ValueError("data_final_time은 market_close_time보다 빠를 수 없습니다")
         self._kr_all = sorted(set(kr.all_sessions()))
         self._us_all = sorted(set(us.all_sessions()))
         if not self._kr_all or not self._us_all:
@@ -135,7 +138,8 @@ class TradingCalendar:
         self._kr_set = set(self._kr)
         self._us = self._us_all
         self._us_set = set(self._us)
-        self.close_confirm_time = close_confirm_time
+        self.market_close_time = market_close_time    # 예측 구간의 끝(대상일)
+        self.data_final_time = data_final_time        # 당일 일봉을 확정으로 보는 시각(제공처 종가가 이 무렵 고정됨)
         self.prediction_open_time = prediction_open_time
 
     # ---- 범위 확인
@@ -183,11 +187,12 @@ class TradingCalendar:
     def latest_base_date(self, now: datetime) -> date:
         """기준일 D = 마지막 확정 종가일.
 
-        오늘이 거래일이고 확정 시각(16:30) 이후면 오늘, 아니면 오늘 이전의 가장 최근 거래일이다.
+        오늘이 거래일이고 일봉 확정 시각(data_final_time, 20:10) 이후면 오늘, 아니면 오늘 이전의 가장 최근 거래일이다.
+        그 전의 오늘 일봉은 값이 계속 바뀌는 중이라 확정으로 보지 않는다.
         """
         now = _naive_kst(now)
         today = now.date()
-        if self.is_trading_day(today) and now.time() >= self.close_confirm_time:
+        if self.is_trading_day(today) and now.time() >= self.data_final_time:
             return today
         return self.previous_trading_day(today)
 
@@ -229,9 +234,9 @@ class TradingCalendar:
         base = self.previous_trading_day(target)
         us_date = self.latest_us_session_before(target)
         us_ready = datetime.combine(us_date + timedelta(days=1), self.prediction_open_time)
-        base_ready = datetime.combine(base, self.close_confirm_time)
+        base_ready = datetime.combine(base, self.data_final_time)      # 기준일 종가가 확정되는 시각
         start = max(us_ready, base_ready)
-        end = datetime.combine(target, self.close_confirm_time)
+        end = datetime.combine(target, self.market_close_time)         # 예측 마감: 대상일 장이 끝나기 전까지만(사후 생성 방지)
         if start >= end:
             raise RuntimeError(f"예측 구간이 비어 있습니다: {target} ({start} ~ {end})")
         return PredictionWindow(target, base, us_date, start, end)
@@ -267,6 +272,7 @@ def make_calendar(settings: Settings) -> TradingCalendar:
         kr=ExchangeCalendarsSource("XKRX"),
         us=ExchangeCalendarsSource("XNYS"),
         extra_holidays=extra,
-        close_confirm_time=settings.schedule.close_confirm_time,
+        market_close_time=settings.schedule.market_close_time,
+        data_final_time=settings.schedule.data_final_time,
         prediction_open_time=settings.schedule.prediction_open_time,
     )

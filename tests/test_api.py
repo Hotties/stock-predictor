@@ -26,14 +26,14 @@ class ApiTest(unittest.TestCase):
                 {"code": "196170", "name": "알테오젠", "market": "KOSDAQ", "is_active": True},
             ])
             be.db.set_stock_flags(s, "005930", is_tracked=True)
-        ctx = JobContext(settings=Settings(), calendar=make(), scope=be.scope, db=be.db, now_fn=lambda: datetime(2026, 11, 4, 17, 0))
+        ctx = JobContext(settings=Settings(), calendar=make(), scope=be.scope, db=be.db, now_fn=lambda: datetime(2026, 11, 4, 20, 30))
         from app.api.main import create_app
         self.client = TestClient(create_app(ctx))
 
     def test_health(self):
         r = self.client.get("/api/health")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"status": "ok", "now": "2026-11-04T17:00:00", "stocks": 3, "refresh": None})
+        self.assertEqual(r.json(), {"status": "ok", "now": "2026-11-04T20:30:00", "stocks": 3, "refresh": None})
 
     def test_search_by_name_and_code(self):
         r = self.client.get("/api/search", params={"q": "삼성"})
@@ -66,7 +66,7 @@ class ApiTest(unittest.TestCase):
         body = r.json()
         self.assertEqual(set(body), {"stock", "status", "candles", "prediction", "history"})
         self.assertEqual(body["stock"], {"code": "005930", "name": "삼성전자", "market": "KOSPI", "state": "ready"})
-        self.assertEqual(body["status"]["now"], "2026-11-04T17:00:00")
+        self.assertEqual(body["status"]["now"], "2026-11-04T20:30:00")
         self.assertEqual(body["prediction"]["kind"], "none")        # 일봉과 예측이 아직 없는 테스트 데이터
         self.assertEqual(self.client.get("/api/stocks/196170").json()["stock"]["state"], "available")
 

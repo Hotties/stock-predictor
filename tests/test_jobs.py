@@ -27,8 +27,8 @@ from tests.test_collectors import master_listings
 
 CAL = make()
 SETTINGS = Settings()
-NOW1 = datetime(2026, 11, 4, 17, 0)      # 수요일 장 마감 후
-NOW2 = datetime(2026, 11, 5, 17, 0)      # 목요일 장 마감 후
+NOW1 = datetime(2026, 11, 4, 20, 30)      # 수요일 장 마감 후
+NOW2 = datetime(2026, 11, 5, 20, 30)      # 목요일 장 마감 후
 BASE1, BASE2 = CAL.latest_base_date(NOW1), CAL.latest_base_date(NOW2)
 DAYS1 = kr_days(CAL, CAL.start_date_for_history(BASE1, 870), BASE1)
 DAYS2 = DAYS1 + [BASE2]

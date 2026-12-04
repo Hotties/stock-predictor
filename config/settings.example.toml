@@ -27,7 +27,8 @@ max_retries = 3
 retry_wait_seconds = 1.0
 
 [schedule]
-close_confirm_time = "16:30"       # 이 시각 이후 당일 일봉을 확정으로 본다
+market_close_time = "16:30"        # 예측 마감: 대상일 이 시각까지만 그날 예측을 만든다
+data_final_time = "20:10"          # 이 시각 이후 당일 일봉을 확정으로 본다(제공처 종가가 20시 무렵 고정됨)
 prediction_open_time = "07:00"     # 미국 마감 뒤 예측이 열리는 시각
 
 [seed]
