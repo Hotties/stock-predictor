@@ -8,6 +8,15 @@
   시작 = max( T보다 앞선 가장 최근 미국 거래일의 다음 날 07:00, 기준일(T 직전 한국 거래일)의 일봉 확정 시각 20:10 )
   끝   = T 16:30
   구간은 [시작, 끝) 반열린 구간이라 서로 겹치지 않는다. 구간 밖(대기 구간)에는 새 예측을 만들지 않는다.
+
+시각 규칙은 모두 이 파일의 TradingCalendar가 답한다(다른 곳에서 시각 상수로 직접 판정하지 않는다):
+  prediction_open_time 07:00  미국 세션 종가가 확정되는 시각(세션 다음 날)      -> latest_us_session_confirmed, prediction_window
+  market_close_time    16:30  예측 마감(대상일). 이후에는 그날 예측을 만들지 않음 -> prediction_window(end)
+  data_final_time      20:10  당일 한국 일봉을 확정으로 보는 시각                 -> latest_base_date, prediction_window(start)
+  DATA_DELAY_GRACE     +1시간 확정 시각 뒤에도 당일 봉이 없으면 지연으로 봐 주는 유예 -> in_final_grace
+
+"지금 기준으로 무엇이 확정인가"를 묻는 함수 이름은 모두 latest_*(가장 최근 확정된 것)이고,
+"예측을 만들 수 있는가"를 묻는 함수는 prediction_*이다.
 """
 from __future__ import annotations
 
@@ -18,8 +27,11 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable, Protocol
 
-from ..clock import KST
+from ..clock import to_naive_kst
 from ..settings import Settings
+
+
+DATA_DELAY_GRACE = timedelta(hours=1)   # 일봉 확정 시각 뒤에도 이 시간 안에는 당일 일봉이 없어도 거래정지로 단정하지 않는다
 
 
 class CalendarRangeError(RuntimeError):
@@ -108,13 +120,6 @@ class CalendarMismatch:
         return not self.only_in_index and not self.only_in_calendar
 
 
-def _naive_kst(now: datetime) -> datetime:
-    """시간대가 있으면 KST로 바꾸고, 없으면 KST로 본다. 비교용으로 시간대는 떼어 낸다."""
-    if now.tzinfo is not None:
-        return now.astimezone(KST).replace(tzinfo=None)
-    return now
-
-
 # ------------------------------------------------------------------ 달력
 class TradingCalendar:
     def __init__(
@@ -190,11 +195,19 @@ class TradingCalendar:
         오늘이 거래일이고 일봉 확정 시각(data_final_time, 20:10) 이후면 오늘, 아니면 오늘 이전의 가장 최근 거래일이다.
         그 전의 오늘 일봉은 값이 계속 바뀌는 중이라 확정으로 보지 않는다.
         """
-        now = _naive_kst(now)
+        now = to_naive_kst(now)
         today = now.date()
         if self.is_trading_day(today) and now.time() >= self.data_final_time:
             return today
         return self.previous_trading_day(today)
+
+    def in_final_grace(self, now: datetime) -> bool:
+        """오늘이 거래일이고 일봉 확정 시각 뒤 DATA_DELAY_GRACE 안이면 True(당일 일봉이 아직 안 올라왔을 수 있는 시간)."""
+        now = to_naive_kst(now)
+        if not self.is_trading_day(now.date()):
+            return False
+        final = datetime.combine(now.date(), self.data_final_time)
+        return final <= now < final + DATA_DELAY_GRACE
 
     def start_date_for_history(self, base_date: date, n: int) -> date:
         """base_date까지 n개의 거래일을 담는 시작일(base_date 이하의 거래일 중 n번째로 최근)."""
@@ -221,7 +234,7 @@ class TradingCalendar:
         미국 세션 U의 종가는 U 다음 날 prediction_open_time(07:00 KST)에 확정된 것으로 본다.
         진행 중인 세션의 장중 값이 일봉으로 섞이는 것을 막는 데 쓴다.
         """
-        now = _naive_kst(now)
+        now = to_naive_kst(now)
         candidate = self.latest_us_session_before(now.date() + timedelta(days=1))   # 오늘 이하의 가장 최근 세션
         while datetime.combine(candidate + timedelta(days=1), self.prediction_open_time) > now:
             candidate = self.latest_us_session_before(candidate)
@@ -243,7 +256,7 @@ class TradingCalendar:
 
     def prediction_state(self, now: datetime) -> PredictionState:
         """지금 시각의 예측 상태: 열린 구간, 가장 최근에 끝난 구간, 다음에 열릴 구간."""
-        now = _naive_kst(now)
+        now = to_naive_kst(now)
         today = now.date()
         self._check_kr(today)
         lo = bisect_left(self._kr, today - timedelta(days=8))

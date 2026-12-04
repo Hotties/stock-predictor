@@ -19,6 +19,11 @@ def _to_kst(dt: datetime) -> datetime:
     return dt.astimezone(KST)
 
 
+def to_naive_kst(dt: datetime) -> datetime:
+    """비교·저장용 시각. 시간대가 있으면 KST로 바꾼 뒤 떼어 내고, 없으면 KST로 보고 그대로 둔다."""
+    return _to_kst(dt).replace(tzinfo=None)
+
+
 def now_kst() -> datetime:
     return _override if _override is not None else datetime.now(KST)
 

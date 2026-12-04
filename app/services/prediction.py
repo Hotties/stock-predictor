@@ -18,7 +18,7 @@ from ..features.common import latest_sigma
 from ..model.predict import PredictionResult, predict
 from ..model.weights import SHADOW_VERSIONS, ensure_v0_model
 from ..settings import Settings
-from .calendar import PredictionState, PredictionWindow, TradingCalendar, _naive_kst
+from .calendar import PredictionState, PredictionWindow, TradingCalendar
 from .refresh import _db
 
 US_SYMBOL = "US500"

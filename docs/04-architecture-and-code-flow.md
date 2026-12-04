@@ -286,7 +286,7 @@ flowchart TD
 
 - `dataset.py`, `walkforward.py`, `evaluate.py`, `register.py`, `weights.py`(`V1_VERSION`, `SHADOW_VERSIONS`)와 스크립트 2개를 만들었습니다.
 - 검증은 DB를 바꾸지 않는 스크립트(`m4_walkforward`)로, 등록은 별도 스크립트(`m4_register`)로 합니다.
-- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 372개(건너뜀 4개) 통과.
+- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 400개 실행(건너뜀 4개), 목록은 [09. 테스트 목록](09-test-list.md).
 
 ### 실행 방법
 

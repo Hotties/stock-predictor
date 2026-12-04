@@ -20,7 +20,8 @@ from ..features.common import latest_sigma
 from ..model.weights import model_note
 from ..model.predict import INTERCEPT, component_of, predict
 from ..settings import Settings
-from .calendar import TradingCalendar, _naive_kst
+from ..clock import to_naive_kst
+from .calendar import TradingCalendar
 from .prediction import select_prediction_to_show
 from .refresh import _db
 from .search import state_of
@@ -130,7 +131,7 @@ def get_stock_view(
     stock = db.get_stock(session, code)
     if stock is None:
         return None
-    now = _naive_kst(now)
+    now = to_naive_kst(now)
     state = calendar.prediction_state(now)
     prices = db.get_prices(session, code) if stock.is_tracked else None
     has_prices = prices is not None and len(prices) > 0

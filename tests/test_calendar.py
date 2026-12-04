@@ -242,6 +242,21 @@ class PredictionStateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_cal_with_times(time(16, 30), time(15, 0))      # 확정 시각이 마감보다 빠를 수는 없다
 
+    def test_final_grace_is_one_hour_after_data_final_time_on_trading_days(self):
+        """일봉 확정 시각 뒤 1시간(20:10~21:10)만 '당일 봉이 늦을 수 있는 시간'이다. 휴장일에는 해당 없음."""
+        c = self.cal
+        self.assertFalse(c.in_final_grace(dt(2026, 11, 4, 20, 9)))
+        self.assertTrue(c.in_final_grace(dt(2026, 11, 4, 20, 10)))
+        self.assertTrue(c.in_final_grace(dt(2026, 11, 4, 21, 9)))
+        self.assertFalse(c.in_final_grace(dt(2026, 11, 4, 21, 10)))
+        self.assertFalse(c.in_final_grace(dt(2026, 11, 7, 20, 30)))     # 토요일
+
+    def test_naive_kst_helper(self):
+        from datetime import timezone
+        from app.clock import to_naive_kst
+        self.assertEqual(to_naive_kst(dt(2026, 11, 4, 20, 10)), dt(2026, 11, 4, 20, 10))
+        self.assertEqual(to_naive_kst(datetime(2026, 11, 4, 11, 10, tzinfo=timezone.utc)), dt(2026, 11, 4, 20, 10))
+
     def test_at_most_one_window_open_and_state_is_consistent(self):
         c = self.cal
         targets = []
