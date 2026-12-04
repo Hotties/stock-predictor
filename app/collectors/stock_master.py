@@ -1,7 +1,6 @@
 """종목 마스터 수집. 상장 종목, 상장일, ETF, 상장폐지 목록을 받아 하나로 합친다.
 
-시장 값 정리(M0 점검 결과): KOSDAQ GLOBAL은 KOSDAQ으로 합치고, KONEX 등은 시장을 비워 둔다(NaN이므로 pd.isna로 확인.
- 지원 제외 판정은 services/support.py).
+시장 값 정리(M0 점검 결과): KOSDAQ GLOBAL은 KOSDAQ으로 합치고, KONEX 등은 시장을 비워 둔다(NaN이므로 pd.isna로 확인. 지원 제외 판정은 services/support.py).
 종류(kind): etf, spac, preferred(코드 끝자리가 0이 아님), common.
 ETF·상장일·상장폐지 목록은 보조 정보라 받지 못해도 경고만 남기고 계속한다.
 """
@@ -61,6 +60,7 @@ def _listing(fdr, key: str, settings: CollectorSettings, sleep) -> pd.DataFrame:
         lambda: fdr.StockListing(key),
         retries=settings.max_retries, wait_seconds=settings.retry_wait_seconds,
         sleep=sleep, what=f"StockListing({key!r})",
+        timeout=settings.call_timeout_seconds,
     )
     if sleep and settings.sleep_seconds > 0:
         sleep(settings.sleep_seconds)

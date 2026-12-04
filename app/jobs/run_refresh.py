@@ -15,7 +15,9 @@ from ..collectors.common import CollectorError
 from ..collectors.stock_master import fetch_stock_master
 from ..services.onboarding import MasterSyncReport, sync_master
 from ..services.refresh import INDEX_SYMBOLS, IndexRefreshReport, StockRefreshReport, _db, refresh_indexes, refresh_stock
-from .context import JobContext, build_context, setup_logging
+from ..settings import load_settings
+from .context import JobContext, build_context, log, setup_logging
+from .preflight import check_database, check_settings
 from .locks import beat_run, claim_run, finish_run, job_lock
 from .prediction_hook import PredictionHook
 from .run_backup import BackupResult, run_backup
@@ -141,15 +143,27 @@ def run_refresh(ctx: JobContext, *, backup_fn: Callable | None = run_backup, hoo
         return rep
 
 
-def main() -> None:
+def main() -> int:
     setup_logging()
+    settings = load_settings()
+    problems = check_settings(settings)
+    ctx = None
+    if not problems:
+        ctx = build_context(settings)
+        problems = check_database(ctx)
+    if problems:
+        for p in problems:
+            log.error("사전 점검 실패: %s", p)
+            print("사전 점검 실패:", p)
+        return 2
     hook = PredictionHook()
-    rep = run_refresh(build_context(), hooks=[hook])
+    rep = run_refresh(ctx, hooks=[hook])
     print(rep.status, f"종목 {rep.stocks_ok}개, 실패 {len(rep.stocks_failed) + len(rep.index_failed)}건, 행 {rep.rows_written}개")
     print("예측:", hook.summary())
     for w in rep.warnings[:20]:
         print("경고:", w)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

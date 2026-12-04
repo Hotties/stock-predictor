@@ -25,6 +25,7 @@ validate_days = 250
 sleep_seconds = 0.3        # 종목 사이 대기
 max_retries = 3
 retry_wait_seconds = 1.0
+call_timeout_seconds = 60   # 외부 호출 하나가 이 시간(초) 안에 안 끝나면 실패로 보고 재시도(0이면 제한 없음)
 
 [schedule]
 market_close_time = "16:30"        # 예측 마감: 대상일 이 시각까지만 그날 예측을 만든다

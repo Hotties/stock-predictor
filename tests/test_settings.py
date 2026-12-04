@@ -56,6 +56,13 @@ class SettingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_settings(write_toml('[schedule]\nmarket_close_time = "4:30pm"\n'), environ={})
 
+    def test_call_timeout_setting(self):
+        self.assertEqual(Settings().collector.call_timeout_seconds, 60.0)
+        s = load_settings(write_toml("[collector]\ncall_timeout_seconds = 0\n"), environ={})
+        self.assertEqual(s.collector.call_timeout_seconds, 0)          # 0이면 제한 없음
+        with self.assertRaises(ValueError):
+            load_settings(write_toml("[collector]\ncall_timeout_seconds = -1\n"), environ={})
+
     def test_schedule_times_split_and_legacy_key(self):
         s = load_settings(write_toml('[schedule]\nmarket_close_time = "15:30"\ndata_final_time = "20:00"\n'), environ={})
         self.assertEqual((s.schedule.market_close_time, s.schedule.data_final_time), (time(15, 30), time(20, 0)))

@@ -35,7 +35,7 @@ flowchart TD
 
 - `features`와 `model`은 DB를 직접 읽지 않고 데이터프레임을 받아 돌려주는 **순수 함수**입니다. DB나 네트워크 없이 테스트할 수 있고, 학습과 운영이 같은 계산을 쓰게 됩니다.
 - 외부 사이트 접속은 `collectors`만, DB 접속은 `db`만, 현재 시각은 `clock.py`만 맡습니다. 테스트에서 이 셋을 바꿔 끼울 수 있습니다.
-- 달력 판정은 `services/calendar.py` 한 곳에서만 합니다. 거기서 라이브러리 달력과 `config/extra_holidays.csv`를 합칩니다.
+- 달력과 시각 판정은 `services/calendar.py` 한 곳에서만 합니다. 거기서 라이브러리 달력과 `config/extra_holidays.csv`를 합치고, 07:00·16:30·20:10·유예 1시간이 어느 함수에 쓰이는지 파일 위 설명에 표로 적어 두었습니다(`in_final_grace` 포함). 시각 상수로 직접 판정하는 코드는 다른 곳에 두지 않습니다.
 
 ### 이름 규칙
 
@@ -61,14 +61,14 @@ stock-predictor/
 │  └─ m4_register.py             v1 검증 후 등록·활성화
 ├─ app/
 │  ├─ settings.py                설정 읽기(DB 비밀번호는 환경변수)
-│  ├─ clock.py                   KST 현재 시각(테스트에서 고정 가능)
+│  ├─ clock.py                   KST 현재 시각(테스트에서 고정 가능), to_naive_kst
 │  ├─ db/                        models, connection, records, repo
 │  ├─ collectors/                common, stock_master, prices, indexes
 │  ├─ features/                  common, moving_average, market, us, volume, builder
 │  ├─ model/                     predict, weights, dataset, walkforward, evaluate, register
 │  ├─ services/                  calendar, support, onboarding, refresh, prediction, search, stock_view
 │  ├─ jobs/                      run_refresh, run_onboard, run_seed, run_backup,
-│  │                             context, locks, manager, prediction_hook
+│  │                             context, locks, manager, prediction_hook, preflight
 │  └─ api/main.py                FastAPI 앱(create_app, create_server_app)
 ├─ web/                          index.html, app.js, style.css
 └─ tests/                        단위·통합 테스트(backends.py가 가짜/실제 저장소 공통 틀)
@@ -81,9 +81,9 @@ stock-predictor/
 | 함수 | 하는 일 |
 | --- | --- |
 | `fetch_stock_master` | 상장 종목·ETF·상장폐지 목록을 받아 하나로 합치고 시장 값을 정리(KOSDAQ GLOBAL → KOSDAQ, KONEX 제외) |
-| `fetch_daily_prices` | 수정주가 일봉을 받음. 호출 간격과 재시도(최대 3회) 포함 |
+| `fetch_daily_prices` | 수정주가 일봉을 받음. 호출 간격, 재시도(최대 3회), 호출당 60초 제한 포함 |
 | `fetch_index_daily` | KOSPI, KOSDAQ, S&P500 등 지수·환율 일별 종가 |
-| `call_with_retry`, `download`, `normalize_date_index` | 세 수집기가 함께 쓰는 재시도·호출 간격·날짜 정리 |
+| `call_with_retry`, `call_with_timeout`, `download`, `normalize_date_index` | 세 수집기가 함께 쓰는 재시도(호출당 60초 제한)·호출 간격·날짜 정리 |
 
 ### features: 점수 계산(순수 함수)
 
@@ -286,7 +286,7 @@ flowchart TD
 
 - `dataset.py`, `walkforward.py`, `evaluate.py`, `register.py`, `weights.py`(`V1_VERSION`, `SHADOW_VERSIONS`)와 스크립트 2개를 만들었습니다.
 - 검증은 DB를 바꾸지 않는 스크립트(`m4_walkforward`)로, 등록은 별도 스크립트(`m4_register`)로 합니다.
-- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 400개 실행(건너뜀 4개), 목록은 [09. 테스트 목록](09-test-list.md).
+- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 410개 실행(건너뜀 4개), 목록은 [09. 테스트 목록](09-test-list.md).
 
 ### 실행 방법
 

@@ -54,6 +54,7 @@ class CollectorSettings:
     sleep_seconds: float = 0.3
     max_retries: int = 3
     retry_wait_seconds: float = 1.0
+    call_timeout_seconds: float = 60.0   # 외부 호출 한 번이 이 시간 안에 안 끝나면 실패로 보고 재시도한다(0이면 제한 없음)
 
 
 @dataclass(frozen=True)
@@ -132,6 +133,8 @@ def _validate(s: Settings) -> None:
         raise ValueError("[history] load_trading_days는 121 이상이어야 합니다(120일 이평선 준비)")
     if s.collector.max_retries < 1:
         raise ValueError("[collector] max_retries는 1 이상이어야 합니다")
+    if s.collector.call_timeout_seconds < 0:
+        raise ValueError("[collector] call_timeout_seconds는 0 이상이어야 합니다")
     if s.seed.kospi_count < 0 or s.seed.kosdaq_count < 0:
         raise ValueError("[seed] 종목 수는 0 이상이어야 합니다")
 

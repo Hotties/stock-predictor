@@ -84,6 +84,56 @@ class RetryTest(unittest.TestCase):
         self.assertIsInstance(cm.exception.__cause__, ZeroDivisionError)
 
 
+class TimeoutTest(unittest.TestCase):
+    def test_hung_call_times_out_and_is_retried(self):
+        import threading
+        from app.collectors.common import CallTimeout, call_with_timeout
+        release = threading.Event()
+        state = {"n": 0}
+
+        def hang_then_ok():
+            state["n"] += 1
+            if state["n"] == 1:
+                release.wait(5)      # 첫 호출은 멈춘다
+            return "ok"
+
+        with self.assertRaises(CallTimeout):
+            call_with_timeout(lambda: release.wait(5), 0.05)
+        release.set()
+        state["n"] = 1
+        self.assertEqual(call_with_retry(hang_then_ok, retries=2, wait_seconds=0, sleep=lambda s: None, timeout=0.05), "ok")
+
+    def test_always_hanging_gives_collector_error(self):
+        import threading
+        ev = threading.Event()
+        with self.assertRaises(CollectorError) as cm:
+            call_with_retry(lambda: ev.wait(5), retries=2, wait_seconds=0, sleep=lambda s: None, what="시험", timeout=0.05)
+        self.assertIn("2회", str(cm.exception))
+        ev.set()
+
+    def test_no_timeout_runs_inline_and_errors_pass_through(self):
+        from app.collectors.common import call_with_timeout
+        self.assertEqual(call_with_timeout(lambda: 7, None), 7)
+        self.assertEqual(call_with_timeout(lambda: 7, 0), 7)
+        self.assertEqual(call_with_timeout(lambda: 7, 1.0), 7)
+        with self.assertRaises(ZeroDivisionError):
+            call_with_timeout(lambda: 1 / 0, 1.0)
+
+    def test_download_uses_settings_timeout(self):
+        import threading
+        from app.settings import CollectorSettings
+        ev = threading.Event()
+
+        class Hang:
+            def DataReader(self, *a, **k):
+                ev.wait(5)
+
+        cfg = CollectorSettings(max_retries=1, retry_wait_seconds=0, sleep_seconds=0, call_timeout_seconds=0.05)
+        with self.assertRaises(CollectorError):
+            fetch_daily_prices("005930", "2026-01-01", fdr=Hang(), settings=cfg, sleep=lambda s: None)
+        ev.set()
+
+
 class PricesTest(unittest.TestCase):
     def test_normalization(self):
         raw = raw_prices([
