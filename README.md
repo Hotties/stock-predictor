@@ -15,7 +15,7 @@
 | 검증 방식 | 날짜 단위 walk-forward (500일 학습 / 20일 검증 / 20일씩 이동, 13개 구간) |
 | 방향 적중률 | 56.0% (항상 "오른다"고 찍는 기준선 48.1%, 예측 26,372건) |
 | 종목 구분 | 못 함 (일별 종목 순위 상관 약 0.01, 모든 종목 예상 등락률이 같음) |
-| 테스트 | 410개 실행, 4개 건너뜀 (목록: [docs/09](docs/09-test-list.md)) |
+| 테스트 | 419개 실행, 4개 건너뜀 (목록: [docs/09](docs/09-test-list.md)) |
 
 ## 기술 스택
 
@@ -95,8 +95,9 @@ python -m uvicorn app.api.main:create_server_app --factory
 ```
 python -m app.jobs.run_refresh           # 갱신 + 예측 생성 + 실제값 채우기 (시작 전 사전 점검: 비밀번호 환경변수, DB 연결. 문제가 있으면 이유를 출력하고 종료 코드 2)
 python -m app.jobs.run_onboard 005930    # 한 종목 편입
-python -m app.jobs.run_backup            # DB 덤프 (mariadb-dump 또는 mysqldump 필요)
-python -m scripts.m2_check               # 예측 점검 (모델 버전별 분포, 적중 비교)
+python -m app.jobs.run_backup            # DB 덤프 (mariadb-dump 또는 mysqldump 필요, 끝까지 만들어졌는지 확인)
+python -m app.jobs.schedule_times        # 작업 스케줄러에 등록할 아침·저녁 시각 (설정에서 계산)
+python -m scripts.m2_check               # 예측 점검 (모델 버전별 분포, 날짜 단위 적중 비교. 확정 전 종가가 섞인 기준일은 기본 제외, --include-all로 포함)
 ```
 
 ## 모델 검증과 등록
@@ -128,7 +129,7 @@ python -m unittest discover -s tests -t . -v
 - 시드 종목이 오늘 기준 시가총액 상위라 선택 편향이 있고, 상장폐지 종목은 포함하지 않아 생존 편향이 있습니다.
 - 수수료·슬리피지를 반영하지 않았고, 매매 전략이 아닙니다.
 - 같은 작업의 중복 실행은 DB 제약(`pipeline_runs.active_job` 유일 키)으로 막으므로 프로세스가 여러 개여도 유효합니다. 다만 프로세스 안의 작업 잠금(`threading.Lock`)은 한 프로세스 기준입니다. 실행 중 작업은 종목마다 생존 신호(하트비트)를 쓰고, 신호가 15분(`stale_run_minutes`) 넘게 끊기면 비정상 종료로 보고 다음 실행을 허용합니다. 오래 걸리는 단계(종목 목록 받기 등)가 15분을 넘으면 살아 있는 작업을 죽었다고 오판할 수 있습니다.
-- 갱신은 Windows 작업 스케줄러가 평일 07:10, 20:15와 로그인 3분 뒤에 실행합니다(`scripts/schedule_refresh.ps1`로 등록). PC가 꺼져 있던 시간대의 **예측은 만들 수 없고**(예측 구간은 당일 07:00~16:30), 일봉과 실제값만 다음에 켤 때 따라잡습니다.
+- 갱신은 Windows 작업 스케줄러가 평일 07:10, 20:15와 로그인 3분 뒤에 실행합니다(`scripts/schedule_refresh.ps1`로 등록. 07:10은 `prediction_open_time`+10분, 20:15는 `data_final_time`+5분으로 설정에서 계산). PC가 꺼져 있던 시간대의 **예측은 만들 수 없고**(예측 구간은 당일 07:00~16:30), 일봉과 실제값만 다음에 켤 때 따라잡습니다.
 - 데이터는 비공식 라이브러리(FinanceDataReader)에 의존하며 일봉 기준입니다. 외부 호출 하나는 60초(`call_timeout_seconds`) 안에 끝나지 않으면 실패로 보고 재시도합니다. 멈춘 호출은 강제로 끝낼 수 없어 보조 스레드가 남지만 작업은 다음 종목으로 넘어갑니다.
 
 ## 로드맵

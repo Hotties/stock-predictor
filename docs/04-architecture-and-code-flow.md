@@ -65,10 +65,10 @@ stock-predictor/
 │  ├─ db/                        models, connection, records, repo
 │  ├─ collectors/                common, stock_master, prices, indexes
 │  ├─ features/                  common, moving_average, market, us, volume, builder
-│  ├─ model/                     predict, weights, dataset, walkforward, evaluate, register
+│  ├─ model/                     predict, weights, dataset, walkforward, evaluate, register, daily_summary
 │  ├─ services/                  calendar, support, onboarding, refresh, prediction, search, stock_view
 │  ├─ jobs/                      run_refresh, run_onboard, run_seed, run_backup,
-│  │                             context, locks, manager, prediction_hook, preflight
+│  │                             context, locks, manager, prediction_hook, preflight, schedule_times
 │  └─ api/main.py                FastAPI 앱(create_app, create_server_app)
 ├─ web/                          index.html, app.js, style.css
 └─ tests/                        단위·통합 테스트(backends.py가 가짜/실제 저장소 공통 틀)
@@ -132,7 +132,7 @@ stock-predictor/
 | `run_seed` | 작업 | 처음 한 번 KOSPI 상위 70 + KOSDAQ 상위 30 종목을 편입하고 학습용 기준 종목으로 표시 |
 | `run_refresh` | 작업 | 백업 → 지수 → 종목 마스터(하루 한 번) → 편입 종목 일봉 → 실제값 채우기 → 예측 생성 |
 | `run_onboard` | 작업 | 한 종목 편입 |
-| `run_backup` | 작업 | DB 덤프, 7일 보관 |
+| `run_backup` | 작업 | DB 덤프(끝 표시로 완성 확인), 7일 보관 |
 | `JobManager` | 클래스 | 화면이 요청한 작업을 백그라운드로 돌리고 진행 상태를 알려 줌 |
 | `GET /api/health` | API | 서버 상태, 종목 수, 마지막 갱신 작업 상태 |
 | `GET /api/search?q=&limit=` | API | 자동완성(상태 ready / available / unsupported) |
@@ -286,7 +286,7 @@ flowchart TD
 
 - `dataset.py`, `walkforward.py`, `evaluate.py`, `register.py`, `weights.py`(`V1_VERSION`, `SHADOW_VERSIONS`)와 스크립트 2개를 만들었습니다.
 - 검증은 DB를 바꾸지 않는 스크립트(`m4_walkforward`)로, 등록은 별도 스크립트(`m4_register`)로 합니다.
-- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 410개 실행(건너뜀 4개), 목록은 [09. 테스트 목록](09-test-list.md).
+- 결과와 결정은 [05. 검증](05-validation.md)에 있습니다. 전체 테스트 419개 실행(건너뜀 4개), 목록은 [09. 테스트 목록](09-test-list.md).
 
 ### 실행 방법
 

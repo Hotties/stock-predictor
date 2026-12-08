@@ -353,13 +353,14 @@ class BackupTest(unittest.TestCase):
 
     def runner_ok(self, cmd, stdout=None, stderr=None, env=None, check=None):
         self.calls.append((cmd, env))
-        stdout.write(b"-- dump\n")
+        stdout.write(b"-- dump\n-- Dump completed on 2026-11-04  8:00:00\n")
 
     def test_creates_file_with_password_in_environment_only(self):
         res = run_backup(self.ctx, runner=self.runner_ok, which=lambda n: "/usr/bin/" + n)
         self.assertEqual(res.status, "created")
         self.assertEqual(res.path, self.dir / "stockdb_2026-11-04.sql")
-        self.assertEqual(res.path.read_bytes(), b"-- dump\n")
+        self.assertIn(b"Dump completed", res.path.read_bytes())
+        self.assertIn("바이트", res.message)
         self.assertEqual(list(self.dir.glob("*.part")), [])
         cmd, env = self.calls[0]
         self.assertEqual(cmd[0], "/usr/bin/mariadb-dump")                        # mariadb-dump를 먼저 찾는다
@@ -399,6 +400,24 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(res.status, "failed")
         self.assertIn("access denied", res.message)
         self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_truncated_or_empty_dump_is_a_failure_and_leaves_no_file(self):
+        def cut_short(cmd, stdout=None, stderr=None, env=None, check=None):
+            stdout.write(b"-- dump\nCREATE TABLE a (...);\n")       # 끝 표시 없이 끊김(오류 코드는 0)
+
+        def empty(cmd, stdout=None, stderr=None, env=None, check=None):
+            pass
+
+        for runner in (cut_short, empty):
+            res = run_backup(self.ctx, runner=runner, which=lambda n: n)
+            self.assertEqual(res.status, "failed")
+            self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_failed_backup_keeps_older_files(self):
+        old = self.dir / "stockdb_2026-10-20.sql"
+        old.write_text("x")
+        run_backup(self.ctx, runner=lambda *a, **k: None, which=lambda n: n)
+        self.assertTrue(old.exists())                                    # 새 백업이 실패하면 옛 백업을 지우지 않는다
 
     def test_configured_dump_command_is_used(self):
         self.ctx.settings = replace(self.settings, paths=replace(self.settings.paths, dump_command="C:/db/bin/mariadb-dump.exe"))

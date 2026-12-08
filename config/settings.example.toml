@@ -38,7 +38,7 @@ kosdaq_count = 30
 
 [paths]
 extra_holidays = "config/extra_holidays.csv"
-backup_dir = "backup"
+backup_dir = "backup"            # 저장소 밖에 두려면 절대 경로(예: "D:/stock_backup")
 backup_keep_days = 7
 # mariadb-dump 또는 mysqldump가 PATH에 없으면 실행 파일의 전체 경로를 쓴다(작은따옴표로 감싸면 \를 그대로 쓸 수 있다).
 # dump_command = 'C:\Program Files\MariaDB 11.4\bin\mariadb-dump.exe'
