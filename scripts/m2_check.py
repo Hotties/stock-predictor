@@ -17,6 +17,7 @@ from app.db.models import FeatureDaily, ModelVersion, Prediction, Stock
 from app.features.builder import FEATURE_COLUMNS
 from app.jobs.context import build_context
 from app.model.daily_summary import CONTAMINATED_BASE_DATES, summarize_days
+from app.model.score_check import date_level_check, score_diagnostics
 
 
 def main() -> None:
@@ -99,6 +100,15 @@ def main() -> None:
     if both["version"].nunique() > 1:
         print("\n[같은 날짜끼리 모델 비교] 실제값이 채워진 예측 기준")
         print(both.groupby("version").agg(건수=("code", "count"), 적중률=("hit", lambda x: float(x.astype(float).mean()))).round(4).to_string())
+
+    diag = score_diagnostics(feats, preds, FEATURE_COLUMNS, exclude)
+    if not diag.empty:
+        print(f"\n[점수 8개 쓸모 점검] 날짜 {int(diag['날짜수'].max())}개 기준(제외한 기준일 빼고). 아래 숫자는 날짜가 적으면 우연일 수 있습니다.")
+        print("순위상관(IC): 같은 날 종목끼리 점수 순위와 실제 수익률 순위의 상관. 0 근처면 '어느 종목이 더 오를지' 정보가 없음, 0.05 이상이 꾸준하면 쓸만한 신호")
+        print(diag.round(3).to_string(index=False))
+        dl = date_level_check(feats, preds, FEATURE_COLUMNS, exclude)
+        print("\n[날짜 단위 점검] 같은 날 값이 같은 점수(미국·시장)는 종목 순위 대신 '그날 시장 방향'을 맞히는지만 볼 수 있습니다")
+        print(dl.round(3).to_string(index=False))
 
     dup = preds.duplicated(["code", "base_date", "version"]).sum()
     print(f"\n[점검] 중복 예측 {dup}건(0이어야 함), 점수가 비어 있는 행 {int(f[FEATURE_COLUMNS].isna().any(axis=1).sum())}개")
